@@ -1,0 +1,31 @@
+# Datos pesados
+data/waveforms/
+data/geodata/sentinel2/
+data/geodata/*.tif
+data/geodata/*.geojson
+data/geodata/*.nc
+data/geodata/*.csv
+data/geodata/ne_countries/
+data/geodata/ne_10m_countries/
+data/geodata/gadm_ecuador/
+data/geodata/insar_velocity_tiles/
+data/catalog/
+data/dataset/*.h5
+data/dataset/*.pt
+data/risk/
+
+# Logs
+data/*.txt
+data/logs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv311/
+*.egg-info/
+
+# Credenciales
+*.env
+credentials.json
+.netrc
