@@ -1,25 +1,25 @@
 """
 12_train_isolation_forest.py
-Detección de zonas candidatas a deslizamiento mediante Isolation Forest (no supervisado).
+Detection of landslide candidate zones using Isolation Forest (unsupervised).
 
-Isolation Forest asigna un score de anomalía a cada píxel.
-Píxeles anómalos = combinación inusual de features espectrales + topográficas + geodata.
+Isolation Forest assigns an anomaly score to each pixel.
+Anomalous pixels = unusual combination of spectral + topographic + geodata features.
 
-Señales físicas de zonas de deslizamiento activo:
-  · NDVI bajo / BSI alto → pérdida de vegetación, suelo expuesto
-  · Pendiente alta + curvatura irregular → inestabilidad topográfica
-  · Baja coherencia InSAR → movimiento superficial activo
-  · Vs30 bajo + sedimento grueso → suelos blandos susceptibles
-  · Alta deformación GPS → zona de esfuerzo activo
-  · Proximidad a fallas → material fracturado
+Physical signals of active landslide zones:
+  · Low NDVI / high BSI → vegetation loss, exposed soil
+  · High slope + irregular curvature → topographic instability
+  · Low InSAR coherence → active surface movement
+  · Low Vs30 + thick sediment → soft susceptible soils
+  · High GPS deformation → active stress zone
+  · Proximity to faults → fractured material
 
-Input : data/geodata/landslide_features.tif  (18 bandas)
+Input : data/geodata/landslide_features.tif  (18 bands)
 Output:
-  data/risk/landslide_anomaly_score.tif     — score continuo (mayor = más anómalo)
-  data/risk/landslide_mask.tif             — binario: 1=candidato deslizamiento
-  data/risk/landslide_model.pkl            — modelo serializado
-  data/risk/landslide_stats.json           — estadísticas de la detección
-  data/risk/landslide_feature_importance.png — importancia de features (permutación)
+  data/risk/landslide_anomaly_score.tif     — continuous score (higher = more anomalous)
+  data/risk/landslide_mask.tif             — binary: 1=landslide candidate
+  data/risk/landslide_model.pkl            — serialized model
+  data/risk/landslide_stats.json           — detection statistics
+  data/risk/landslide_feature_importance.png — permutation feature importance
 """
 
 import sys
@@ -58,13 +58,13 @@ STATS_PATH    = RISK_DIR / "landslide_stats.json"
 IMPORTANCE_PNG = RISK_DIR / "landslide_feature_importance.png"
 
 print("=" * 60)
-print("Isolation Forest — Detección de Deslizamientos (18 features)")
+print("Isolation Forest — Landslide Detection (18 features)")
 print("=" * 60)
 
-# ─── Cargar stack de features ────────────────────────────────────────────────
+# ─── Load feature stack ───────────────────────────────────────────────────────
 if not FEATURES_PATH.exists():
-    print(f"ERROR: {FEATURES_PATH} no existe.")
-    print("Ejecuta primero: python 11_extract_landslide_features.py")
+    print(f"ERROR: {FEATURES_PATH} does not exist.")
+    print("Run first: python 11_extract_landslide_features.py")
     sys.exit(1)
 
 with rasterio.open(FEATURES_PATH) as src:
@@ -74,30 +74,30 @@ with rasterio.open(FEATURES_PATH) as src:
 
 n_feat, n_rows, n_cols = stack.shape
 n_pixels = n_rows * n_cols
-print(f"Features  : {n_feat} bandas")
+print(f"Features : {n_feat} bands")
 for i, name in enumerate(band_names, 1):
     print(f"  {i:2d}. {name}")
-print(f"Grid      : {n_rows} × {n_cols} = {n_pixels:,} píxeles")
+print(f"Grid     : {n_rows} × {n_cols} = {n_pixels:,} pixels")
 
 
-# ─── Preparar matriz de entrenamiento ───────────────────────────────────────
+# ─── Prepare training matrix ─────────────────────────────────────────────────
 X_flat = stack.reshape(n_feat, -1).T          # (n_pixels, n_feat)
-valid  = ~np.any(np.isnan(X_flat), axis=1)    # píxeles sin NaN en ninguna banda
+valid  = ~np.any(np.isnan(X_flat), axis=1)    # pixels without NaN in any band
 n_valid = int(valid.sum())
-print(f"\nPíxeles válidos (sin NaN en todas las bandas): {n_valid:,}  "
+print(f"\nValid pixels (no NaN in all bands): {n_valid:,}  "
       f"({100*n_valid/n_pixels:.1f}%)")
 
 if n_valid < 1000:
-    print("AVISO: pocos píxeles válidos — verifica que 11_extract_landslide_features.py "
-          "generó el stack correctamente.")
+    print("WARNING: too few valid pixels — check that 11_extract_landslide_features.py "
+          "generated the stack correctly.")
 
 X_valid = X_flat[valid]
 
 
-# ─── Entrenar Isolation Forest ───────────────────────────────────────────────
-print(f"\nEntrenando Isolation Forest...")
+# ─── Train Isolation Forest ───────────────────────────────────────────────────
+print(f"\nTraining Isolation Forest...")
 print(f"  n_estimators  = {IF_N_ESTIMATORS}")
-print(f"  contamination = {IF_CONTAMINATION}  ({IF_CONTAMINATION*100:.1f}% anómalos esperados)")
+print(f"  contamination = {IF_CONTAMINATION}  ({IF_CONTAMINATION*100:.1f}% anomalies expected)")
 print(f"  random_state  = {IF_RANDOM_STATE}")
 
 pipe = Pipeline([
@@ -110,42 +110,41 @@ pipe = Pipeline([
     )),
 ])
 pipe.fit(X_valid)
-print("  Entrenamiento completado")
+print("  Training complete")
 
 
-# ─── Predicción ──────────────────────────────────────────────────────────────
-scores = pipe.decision_function(X_valid)  # negativo = más anómalo
-labels = pipe.predict(X_valid)            # 1=normal, -1=anomalía
+# ─── Prediction ───────────────────────────────────────────────────────────────
+scores = pipe.decision_function(X_valid)  # negative = more anomalous
+labels = pipe.predict(X_valid)            # 1=normal, -1=anomaly
 
-n_anomalias = int((labels == -1).sum())
-print(f"\nAnomalías detectadas: {n_anomalias:,}  "
-      f"({100*n_anomalias/n_valid:.2f}% del área válida)")
+n_anomalies = int((labels == -1).sum())
+print(f"\nAnomalies detected: {n_anomalies:,}  "
+      f"({100*n_anomalies/n_valid:.2f}% of valid area)")
 
 
-# ─── Importancia de features por permutación ─────────────────────────────────
-# Calcula cuánto sube el score medio cuando se permuta cada feature
-print("\nCalculando importancia de features (permutación)...")
+# ─── Permutation feature importance ──────────────────────────────────────────
+print("\nCalculating feature importance (permutation)...")
 
 score_base = np.mean(scores)
-importancias = []
+importances = []
 
 for j in range(X_valid.shape[1]):
     X_perm = X_valid.copy()
     rng = np.random.default_rng(IF_RANDOM_STATE + j)
     X_perm[:, j] = rng.permutation(X_perm[:, j])
     score_perm = np.mean(pipe.decision_function(X_perm))
-    # Mayor degradación (score sube → más anomalías detectadas) = más importante
-    importancias.append(score_base - score_perm)
+    # Greater degradation (score rises → more anomalies detected) = more important
+    importances.append(score_base - score_perm)
 
-importancias = np.array(importancias)
-orden = np.argsort(importancias)  # menor → mayor importancia
+importances = np.array(importances)
+order = np.argsort(importances)  # ascending → descending importance
 
 fig, ax = plt.subplots(figsize=(10, 7))
-colores = ["#d32f2f" if v > 0 else "#1976d2" for v in importancias[orden]]
+colors = ["#d32f2f" if v > 0 else "#1976d2" for v in importances[order]]
 ax.barh(
-    [band_names[i] for i in orden],
-    importancias[orden],
-    color=colores,
+    [band_names[i] for i in order],
+    importances[order],
+    color=colors,
 )
 ax.axvline(0, color="black", linewidth=0.8, linestyle="--")
 ax.set_xlabel("Permutation importance\n(higher positive = more influential for anomaly detection)")
@@ -154,16 +153,16 @@ ax.grid(True, axis="x", alpha=0.3)
 plt.tight_layout()
 plt.savefig(IMPORTANCE_PNG, dpi=150, bbox_inches="tight")
 plt.close()
-print(f"  Importancia guardada: {IMPORTANCE_PNG}")
+print(f"  Importance saved: {IMPORTANCE_PNG}")
 
-top3_idx = np.argsort(importancias)[-3:][::-1]
-print("  Top 3 features más importantes:")
+top3_idx = np.argsort(importances)[-3:][::-1]
+print("  Top 3 most important features:")
 for idx in top3_idx:
-    print(f"    {band_names[idx]:<22}: {importancias[idx]:+.4f}")
+    print(f"    {band_names[idx]:<22}: {importances[idx]:+.4f}")
 
 
-# ─── Reconstruir mapas 2D ────────────────────────────────────────────────────
-# Invertir signo: valores altos = más anómalo (más sospechoso de deslizamiento)
+# ─── Reconstruct 2D maps ──────────────────────────────────────────────────────
+# Invert sign: high values = more anomalous (more suspicious for landslide)
 anomaly_score = np.full(n_pixels, np.nan, dtype=np.float32)
 anomaly_score[valid] = -scores
 anomaly_score = anomaly_score.reshape(n_rows, n_cols)
@@ -173,7 +172,7 @@ mask_bin[valid] = (labels == -1).astype(np.uint8)
 mask_bin = mask_bin.reshape(n_rows, n_cols)
 
 
-# ─── Guardar score continuo ──────────────────────────────────────────────────
+# ─── Save continuous score ────────────────────────────────────────────────────
 score_profile = profile.copy()
 score_profile.update(count=1, dtype="float32", nodata=float("nan"), compress="lzw")
 
@@ -181,10 +180,10 @@ with rasterio.open(SCORE_PATH, "w", **score_profile) as dst:
     dst.write(anomaly_score, 1)
     dst.update_tags(1,
         name="anomaly_score",
-        description="Isolation Forest: mayor valor = más anómalo = candidato deslizamiento",
+        description="Isolation Forest: higher value = more anomalous = landslide candidate",
     )
 
-# ─── Guardar máscara binaria ─────────────────────────────────────────────────
+# ─── Save binary mask ─────────────────────────────────────────────────────────
 mask_profile = profile.copy()
 mask_profile.update(count=1, dtype="uint8", nodata=255, compress="lzw")
 
@@ -192,39 +191,39 @@ with rasterio.open(MASK_PATH, "w", **mask_profile) as dst:
     dst.write(mask_bin, 1)
     dst.update_tags(1,
         name="landslide_mask",
-        description="1=candidato deslizamiento (anomalía IF), 0=normal",
+        description="1=landslide candidate (IF anomaly), 0=normal",
     )
 
-# ─── Guardar modelo ──────────────────────────────────────────────────────────
+# ─── Save model ───────────────────────────────────────────────────────────────
 with open(MODEL_PATH, "wb") as f:
     pickle.dump(pipe, f)
 
-# ─── Estadísticas ────────────────────────────────────────────────────────────
+# ─── Statistics ───────────────────────────────────────────────────────────────
 stats = {
     "n_features":          n_feat,
     "feature_names":       band_names,
     "n_pixels_total":      n_pixels,
     "n_pixels_valid":      n_valid,
-    "n_anomalies":         n_anomalias,
-    "anomaly_fraction":    round(n_anomalias / n_valid, 6),
+    "n_anomalies":         n_anomalies,
+    "anomaly_fraction":    round(n_anomalies / n_valid, 6),
     "contamination":       IF_CONTAMINATION,
     "n_estimators":        IF_N_ESTIMATORS,
     "anomaly_score_mean":  round(float(np.nanmean(anomaly_score)), 4),
     "anomaly_score_std":   round(float(np.nanstd(anomaly_score)), 4),
     "anomaly_score_p95":   round(float(np.nanpercentile(anomaly_score, 95)), 4),
     "anomaly_score_max":   round(float(np.nanmax(anomaly_score)), 4),
-    "feature_importance":  {band_names[i]: round(float(importancias[i]), 6)
+    "feature_importance":  {band_names[i]: round(float(importances[i]), 6)
                             for i in range(n_feat)},
 }
 with open(STATS_PATH, "w") as f:
     json.dump(stats, f, indent=2, ensure_ascii=False)
 
-print(f"\nArchivos generados:")
+print(f"\nGenerated files:")
 print(f"  Score        : {SCORE_PATH}")
-print(f"  Máscara      : {MASK_PATH}")
-print(f"  Modelo       : {MODEL_PATH}")
+print(f"  Mask         : {MASK_PATH}")
+print(f"  Model        : {MODEL_PATH}")
 print(f"  Stats        : {STATS_PATH}")
-print(f"  Importancia  : {IMPORTANCE_PNG}")
-print(f"\nScore medio de anomalía : {stats['anomaly_score_mean']:.4f}")
-print(f"Score p95               : {stats['anomaly_score_p95']:.4f}")
-print(f"\nPróximo paso: python 13_visualize_landslides.py")
+print(f"  Importance   : {IMPORTANCE_PNG}")
+print(f"\nMean anomaly score : {stats['anomaly_score_mean']:.4f}")
+print(f"Score p95          : {stats['anomaly_score_p95']:.4f}")
+print(f"\nNext step: python 13_visualize_landslides.py")

@@ -1,14 +1,14 @@
 """
 07_hard_negative_mining.py
-Extrae los FP del test set, los augmenta y los agrega al entrenamiento.
+Extracts FP from the test set, augments them and adds them to training.
 
-Proceso:
-  1. Carga HDF5 y evalúa modelo → identifica FP (ruido predicho como señal)
-  2. Genera N_AUG copias aumentadas de cada FP (shifts + ruido)
-  3. Escribe nuevo HDF5 = original + nuevos hard negatives (split=0, y=0)
-  4. Los FP originales quedan en test (split=2) sin cambios → test limpio
+Process:
+  1. Load HDF5 and evaluate model → identify FP (noise predicted as signal)
+  2. Generate N_AUG augmented copies of each FP (shifts + noise)
+  3. Write new HDF5 = original + new hard negatives (split=0, y=0)
+  4. Original FP remain in test (split=2) unchanged → clean test set
 
-Ejecutar luego: PYTHONUTF8=1 python 04_train_model.py
+Run next: PYTHONUTF8=1 python 04_train_model.py
 """
 
 import numpy as np
@@ -20,17 +20,17 @@ import config
 DEVICE      = "cuda" if torch.cuda.is_available() else "cpu"
 MODEL_PATH  = "data/dataset/best_model.pt"
 DATASET_IN  = config.DATASET_PATH
-DATASET_OUT = config.DATASET_PATH          # sobreescribe in-place (backup primero)
+DATASET_OUT = config.DATASET_PATH          # overwrites in-place (backup first)
 BACKUP_PATH = "data/dataset/seismic_dataset_backup.h5"
-N_AUG       = 5   # copias aumentadas por FP → 9 FP × 5 = 45 nuevas muestras
+N_AUG       = 5   # augmented copies per FP → 9 FP × 5 = 45 new samples
 
 print("=" * 60)
 print("Hard Negative Mining — FP → train negatives")
 print("=" * 60)
-print(f"Dispositivo: {DEVICE}")
+print(f"Device: {DEVICE}")
 
 
-# ─── Modelo (mismo que 04_train_model.py) ─────────────────────────────────────
+# ─── Model (same as 04_train_model.py) ────────────────────────────────────────
 class ConvBlock(nn.Module):
     def __init__(self, in_ch, out_ch, kernel=7, pool=4, dropout=0.3):
         super().__init__()
@@ -62,22 +62,22 @@ class SeismicCNN(nn.Module):
 model = SeismicCNN().to(DEVICE)
 model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE))
 model.eval()
-print("Modelo cargado.")
+print("Model loaded.")
 
 
-# ─── Cargar HDF5 ──────────────────────────────────────────────────────────────
-print("Cargando dataset...")
+# ─── Load HDF5 ────────────────────────────────────────────────────────────────
+print("Loading dataset...")
 with h5py.File(DATASET_IN, "r") as f:
     X     = f["X"][:]
     y     = f["y"][:]
     split = f["split"][:]
     attrs = dict(f.attrs)
 
-print(f"  Total muestras: {len(y)}  —  Train={( split==0).sum()}  Val={(split==1).sum()}  Test={(split==2).sum()}")
-print(f"  Señal: {(y==1).sum()}   Ruido: {(y==0).sum()}")
+print(f"  Total samples: {len(y)}  —  Train={(split==0).sum()}  Val={(split==1).sum()}  Test={(split==2).sum()}")
+print(f"  Signal: {(y==1).sum()}   Noise: {(y==0).sum()}")
 
 
-# ─── Identificar FP en test ───────────────────────────────────────────────────
+# ─── Identify FP in test set ──────────────────────────────────────────────────
 test_idx = np.where(split == 2)[0]
 X_test   = X[test_idx]
 y_test   = y[test_idx]
@@ -96,15 +96,15 @@ fn_local  = np.where((y_test == 1) & (preds_all == 0))[0]
 print(f"\nTest set — FP={len(fp_local)}  FN={len(fn_local)}")
 
 if len(fp_local) == 0:
-    print("No hay FP en el test set. El modelo ya es perfecto.")
+    print("No FP in the test set. Model is already perfect.")
     exit(0)
 
-print(f"\nFP encontrados (probabilidades):")
+print(f"\nFP found (probabilities):")
 for i, li in enumerate(fp_local):
     print(f"  FP #{i+1}: test_idx={test_idx[li]}  p={probs_all[li]:.4f}")
 
 
-# ─── Augmentación de FP ───────────────────────────────────────────────────────
+# ─── FP augmentation ──────────────────────────────────────────────────────────
 rng = np.random.default_rng(42)
 
 def augment(wf, rng):
@@ -113,7 +113,7 @@ def augment(wf, rng):
     aug = np.roll(aug, shift, axis=1)
     noise_level = float(rng.uniform(0.01, 0.05))
     aug += rng.standard_normal(aug.shape).astype(np.float32) * noise_level
-    # Re-normalizar por componente (igual que 03_build_dataset.py)
+    # Re-normalize by component (same as 03_build_dataset.py)
     for i in range(aug.shape[0]):
         max_amp = np.abs(aug[i]).max()
         if max_amp > 0:
@@ -125,34 +125,34 @@ for li in fp_local:
     wf = X_test[li]
     for _ in range(N_AUG):
         new_X.append(augment(wf, rng))
-        new_y.append(0)       # ruido — etiqueta correcta
+        new_y.append(0)       # noise — correct label
         new_split.append(0)   # train
 
 new_X     = np.array(new_X,     dtype=np.float32)
 new_y     = np.array(new_y,     dtype=np.int8)
 new_split = np.array(new_split, dtype=np.int8)
 
-print(f"\nNuevas muestras hard-negative: {len(new_X)}"
-      f" ({len(fp_local)} FP × {N_AUG} augmentaciones)")
+print(f"\nNew hard-negative samples: {len(new_X)}"
+      f" ({len(fp_local)} FP × {N_AUG} augmentations)")
 
 
-# ─── Backup del HDF5 original ─────────────────────────────────────────────────
+# ─── Backup original HDF5 ─────────────────────────────────────────────────────
 import shutil
 shutil.copy2(DATASET_IN, BACKUP_PATH)
-print(f"\nBackup guardado en: {BACKUP_PATH}")
+print(f"\nBackup saved to: {BACKUP_PATH}")
 
 
-# ─── Crear nuevo HDF5 con hard negatives ──────────────────────────────────────
+# ─── Create new HDF5 with hard negatives ──────────────────────────────────────
 X_new     = np.concatenate([X,     new_X],     axis=0)
 y_new     = np.concatenate([y,     new_y],     axis=0)
 split_new = np.concatenate([split, new_split], axis=0)
 
-print(f"Nuevo dataset: {len(y_new)} muestras  "
+print(f"New dataset: {len(y_new)} samples  "
       f"(+{len(new_X)} hard negatives)")
 print(f"  Train: {(split_new==0).sum()}  "
       f"Val: {(split_new==1).sum()}  "
       f"Test: {(split_new==2).sum()}")
-print(f"  Señal: {(y_new==1).sum()}   Ruido: {(y_new==0).sum()}")
+print(f"  Signal: {(y_new==1).sum()}   Noise: {(y_new==0).sum()}")
 
 with h5py.File(DATASET_OUT, "w") as f:
     f.create_dataset("X",     data=X_new,     compression="gzip", compression_opts=4)
@@ -163,6 +163,6 @@ with h5py.File(DATASET_OUT, "w") as f:
     f.attrs["hard_negatives_added"] = len(new_X)
     f.attrs["fp_count_before"]      = len(fp_local)
 
-print(f"\nNuevo HDF5 guardado en: {DATASET_OUT}")
-print("\nPróximo paso:")
+print(f"\nNew HDF5 saved to: {DATASET_OUT}")
+print("\nNext step:")
 print("  PYTHONUTF8=1 python 04_train_model.py")

@@ -1,14 +1,14 @@
 """
 predict.py
-Clasifica archivos MiniSEED usando el modelo CNN entrenado.
+Classifies MiniSEED files using the trained CNN model.
 
-Uso:
-  python predict.py ruta/al/archivo.mseed
+Usage:
+  python predict.py path/to/file.mseed
   python predict.py data/waveforms/signal/20220101_170354/
   python predict.py data/waveforms/signal/20220101_170354/ --threshold 0.7
 
-Salida:
-  Probabilidad de señal sísmica y etiqueta predicha para cada estación.
+Output:
+  Probability of seismic signal and predicted label for each station.
 """
 
 import os
@@ -21,7 +21,7 @@ import torch.nn as nn
 from obspy import read
 import config
 
-# ─── Arquitectura (igual que 04_train_model.py) ───────────────────────────────
+# ─── Architecture (same as 04_train_model.py) ─────────────────────────────────
 
 class ConvBlock(nn.Module):
     def __init__(self, in_ch, out_ch, kernel=7, stride=1, pool=4, dropout=0.3):
@@ -61,7 +61,7 @@ class SeismicCNN(nn.Module):
         return self.head(self.gap(self.encoder(x))).squeeze(1)
 
 
-# ─── Preprocesamiento (igual que 03_build_dataset.py) ─────────────────────────
+# ─── Preprocessing (same as 03_build_dataset.py) ──────────────────────────────
 
 N_SAMPLES         = int(config.WINDOW_LENGTH_SEC * config.TARGET_SAMPLING_RATE)
 PRE_NOISE_SAMPLES = int(10 * config.TARGET_SAMPLING_RATE)
@@ -69,8 +69,8 @@ PRE_NOISE_SAMPLES = int(10 * config.TARGET_SAMPLING_RATE)
 
 def preprocess_stream(st, is_signal=True):
     """
-    Aplica el mismo preprocesamiento que 03_build_dataset.py.
-    Devuelve lista de (station_key, array (3, N_SAMPLES)).
+    Applies the same preprocessing as 03_build_dataset.py.
+    Returns list of (station_key, array (3, N_SAMPLES)).
     """
     from typing import Dict, List
 
@@ -82,7 +82,7 @@ def preprocess_stream(st, is_signal=True):
     st.taper(max_percentage=0.05)
     st.filter("bandpass", freqmin=config.FREQMIN, freqmax=config.FREQMAX, zerophase=True)
 
-    # Agrupar por estación
+    # Group by station
     stations: Dict[str, list] = {}
     for tr in st:
         key = f"{tr.stats.network}.{tr.stats.station}"
@@ -90,7 +90,7 @@ def preprocess_stream(st, is_signal=True):
 
     results = []
     for sta_key, traces in stations.items():
-        # Seleccionar 3 componentes
+        # Select 3 components
         components_found = []
         for comp_set in [["Z"], ["N", "1"], ["E", "2"]]:
             tr_sel = None
@@ -111,13 +111,13 @@ def preprocess_stream(st, is_signal=True):
         for tr in components_found:
             full_data = tr.data.copy().astype(np.float32)
 
-            # Normalizar por RMS primeros 10s
+            # Normalize by RMS of first 10s
             pre_noise = full_data[:PRE_NOISE_SAMPLES]
             noise_rms = np.sqrt(np.mean(pre_noise ** 2)) + 1e-10
             full_data = full_data / noise_rms
             full_data = np.clip(full_data, -50.0, 50.0)
 
-            # Ventana: si es señal tomar [N_SAMPLES:2*N_SAMPLES], si es ruido [:N_SAMPLES]
+            # Window: signal → [N_SAMPLES:2*N_SAMPLES], noise → [:N_SAMPLES]
             if is_signal:
                 start, end = N_SAMPLES, 2 * N_SAMPLES
             else:
@@ -142,7 +142,7 @@ def preprocess_stream(st, is_signal=True):
     return results
 
 
-# ─── Carga del modelo ─────────────────────────────────────────────────────────
+# ─── Model loading ────────────────────────────────────────────────────────────
 
 MODEL_PATH = "data/dataset/best_model.pt"
 DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"
@@ -151,8 +151,8 @@ DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"
 def load_model():
     if not os.path.exists(MODEL_PATH):
         raise FileNotFoundError(
-            f"Modelo no encontrado en {MODEL_PATH}.\n"
-            "Ejecuta primero: python 04_train_model.py"
+            f"Model not found at {MODEL_PATH}.\n"
+            "Run first: python 04_train_model.py"
         )
     model = SeismicCNN(n_channels=3, n_samples=N_SAMPLES).to(DEVICE)
     model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE, weights_only=True))
@@ -162,8 +162,8 @@ def load_model():
 
 def predict_waveforms(model, waveforms):
     """
-    waveforms: lista de arrays (3, N_SAMPLES)
-    Devuelve lista de probabilidades [0, 1].
+    waveforms: list of arrays (3, N_SAMPLES)
+    Returns list of probabilities [0, 1].
     """
     if not waveforms:
         return []
@@ -178,70 +178,70 @@ def predict_waveforms(model, waveforms):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Clasifica señales sísmicas usando el modelo CNN entrenado."
+        description="Classify seismic signals using the trained CNN model."
     )
-    parser.add_argument("ruta", help="Archivo .mseed o carpeta con archivos .mseed")
+    parser.add_argument("path", help=".mseed file or folder containing .mseed files")
     parser.add_argument(
         "--threshold", type=float, default=0.5,
-        help="Umbral de probabilidad para clasificar como señal (default: 0.5)"
+        help="Probability threshold to classify as signal (default: 0.5)"
     )
     parser.add_argument(
         "--signal", action="store_true",
-        help="Indicar que el stream tiene 60s pre-origen + datos post-origen (extrae ventana post)"
+        help="Indicate the stream has 60s pre-origin + post-origin data (extracts post window)"
     )
     args = parser.parse_args()
 
-    ruta      = args.ruta
+    path      = args.path
     threshold = args.threshold
     is_signal = args.signal
 
-    # Cargar archivos
-    if os.path.isdir(ruta):
-        mseed_files = glob.glob(os.path.join(ruta, "*.mseed"))
+    # Load files
+    if os.path.isdir(path):
+        mseed_files = glob.glob(os.path.join(path, "*.mseed"))
         if not mseed_files:
-            print(f"No se encontraron archivos .mseed en {ruta}")
+            print(f"No .mseed files found in {path}")
             sys.exit(1)
-        print(f"Cargando {len(mseed_files)} archivos de {ruta}...")
+        print(f"Loading {len(mseed_files)} files from {path}...")
         st = read(mseed_files[0])
         for f in mseed_files[1:]:
             st += read(f)
-    elif os.path.isfile(ruta):
-        print(f"Cargando {ruta}...")
-        st = read(ruta)
+    elif os.path.isfile(path):
+        print(f"Loading {path}...")
+        st = read(path)
     else:
-        print(f"Ruta no encontrada: {ruta}")
+        print(f"Path not found: {path}")
         sys.exit(1)
 
-    # Preprocesar
-    print("Preprocesando...")
+    # Preprocess
+    print("Preprocessing...")
     station_waveforms = preprocess_stream(st, is_signal=is_signal)
 
     if not station_waveforms:
-        print("No se pudieron extraer estaciones con las 3 componentes (Z, N, E).")
+        print("Could not extract stations with all 3 components (Z, N, E).")
         sys.exit(1)
 
-    # Predecir
-    print(f"Cargando modelo desde {MODEL_PATH} ({DEVICE})...")
+    # Predict
+    print(f"Loading model from {MODEL_PATH} ({DEVICE})...")
     model = load_model()
 
     sta_keys   = [s[0] for s in station_waveforms]
     waveforms  = [s[1] for s in station_waveforms]
     probs      = predict_waveforms(model, waveforms)
 
-    # Mostrar resultados
+    # Display results
     print()
     print("=" * 55)
-    print(f"{'Estación':<20} {'P(señal)':>10}  {'Predicción'}")
+    print(f"{'Station':<20} {'P(signal)':>10}  {'Prediction'}")
     print("=" * 55)
     for sta, prob in zip(sta_keys, probs):
-        etiqueta = "SEÑAL SISMICA" if prob >= threshold else "ruido"
-        barra    = "█" * int(prob * 20) + "░" * (20 - int(prob * 20))
-        print(f"{sta:<20} {prob:>9.1%}  [{barra}]  {etiqueta}")
+        label = "SEISMIC SIGNAL" if prob >= threshold else "noise"
+        bar   = "█" * int(prob * 20) + "░" * (20 - int(prob * 20))
+        print(f"{sta:<20} {prob:>9.1%}  [{bar}]  {label}")
     print("=" * 55)
 
     n_signal = sum(1 for p in probs if p >= threshold)
-    print(f"\nResumen: {n_signal}/{len(probs)} estaciones clasificadas como señal sísmica")
-    print(f"Threshold usado: {threshold}")
+    print(f"\nSummary: {n_signal}/{len(probs)} stations classified as seismic signal")
+    print(f"Threshold used: {threshold}")
 
 
 if __name__ == "__main__":

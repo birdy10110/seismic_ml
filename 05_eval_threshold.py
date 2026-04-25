@@ -1,7 +1,7 @@
 """
 05_eval_threshold.py
-Evalúa el modelo entrenado con distintos umbrales de decisión.
-El modelo NO se re-entrena — solo cambia el corte de probabilidad.
+Evaluates the trained model with different decision thresholds.
+The model is NOT retrained — only the probability cutoff changes.
 """
 
 import numpy as np
@@ -19,7 +19,7 @@ DEVICE     = "cpu"
 torch.manual_seed(SEED)
 np.random.seed(SEED)
 
-# ─── Modelo (mismo que 04) ────────────────────────────────────────────────────
+# ─── Model (same as 04) ───────────────────────────────────────────────────────
 
 class ConvBlock(nn.Module):
     def __init__(self, in_ch, out_ch, kernel=7, stride=1, pool=4, dropout=0.3):
@@ -64,9 +64,9 @@ class SeismicDataset(Dataset):
     def __getitem__(self, idx):
         return self.X[idx], self.y[idx]
 
-# ─── Cargar datos y reproducir el mismo split 70/15/15 ───────────────────────
+# ─── Load data and reproduce the same 70/15/15 split ─────────────────────────
 
-print("Cargando dataset...")
+print("Loading dataset...")
 with h5py.File(config.DATASET_PATH, "r") as f:
     X = f["X"][:]
     y = f["y"][:]
@@ -83,15 +83,15 @@ _, _, test_ds = random_split(
 )
 
 test_loader = DataLoader(test_ds, batch_size=BATCH_SIZE, shuffle=False, num_workers=0)
-print(f"Test set: {n_test} muestras\n")
+print(f"Test set: {n_test} samples\n")
 
-# ─── Cargar modelo ────────────────────────────────────────────────────────────
+# ─── Load model ───────────────────────────────────────────────────────────────
 
 model = SeismicCNN(n_channels=3, n_samples=X.shape[2])
 model.load_state_dict(torch.load("data/dataset/best_model.pt", map_location=DEVICE, weights_only=True))
 model.eval()
 
-# ─── Obtener probabilidades ───────────────────────────────────────────────────
+# ─── Get probabilities ────────────────────────────────────────────────────────
 
 all_probs  = []
 all_labels = []
@@ -109,7 +109,7 @@ all_labels = np.array(all_labels)
 auc = roc_auc_score(all_labels, all_probs)
 print(f"AUC-ROC: {auc:.4f}\n")
 
-# ─── Probar múltiples thresholds ──────────────────────────────────────────────
+# ─── Test multiple thresholds ─────────────────────────────────────────────────
 
 thresholds = [0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60]
 
@@ -142,12 +142,12 @@ for t in thresholds:
 
     print(f"  {t:.2f}   {acc:.4f}  {prec_s:.4f}   {rec_s:.4f}  {f1_s:.4f}  {f1_r:.4f}  {f1_mac:.4f}  {tp:5d}  {fp:5d}  {fn:5d}  {tn:5d}{marker}")
 
-print(f"\nMejor threshold por F1 macro: {best_thresh:.2f}  (F1_mac={best_f1_macro:.4f})")
+print(f"\nBest threshold by F1 macro: {best_thresh:.2f}  (F1_mac={best_f1_macro:.4f})")
 
-# ─── Reporte completo con el mejor threshold ─────────────────────────────────
+# ─── Full report with best threshold ─────────────────────────────────────────
 
 print(f"\n{'='*60}")
-print(f"Reporte completo con threshold={best_thresh:.2f}")
+print(f"Full report with threshold={best_thresh:.2f}")
 print("="*60)
 preds_best = (all_probs >= best_thresh).astype(int)
-print(classification_report(all_labels, preds_best, target_names=["ruido", "señal sismica"]))
+print(classification_report(all_labels, preds_best, target_names=["noise", "seismic signal"]))

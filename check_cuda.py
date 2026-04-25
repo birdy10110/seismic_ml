@@ -1,6 +1,6 @@
 """
-check_cuda.py — Diagnóstico rápido de CUDA para PyTorch
-Ejecutar con: .venv311\Scripts\python check_cuda.py
+check_cuda.py — Quick CUDA diagnostic for PyTorch
+Run with: .venv311\Scripts\python check_cuda.py
 """
 import subprocess, sys
 
@@ -15,21 +15,21 @@ print(result.stdout if result.returncode == 0 else f"Error: {result.stderr.strip
 print("--- PyTorch ---")
 try:
     import torch
-    print(f"Versión PyTorch : {torch.__version__}")
-    print(f"CUDA disponible : {torch.cuda.is_available()}")
-    print(f"CUDA versión    : {torch.version.cuda}")
+    print(f"PyTorch version  : {torch.__version__}")
+    print(f"CUDA available   : {torch.cuda.is_available()}")
+    print(f"CUDA version     : {torch.version.cuda}")
     if torch.cuda.is_available():
-        print(f"GPU             : {torch.cuda.get_device_name(0)}")
-        print(f"VRAM total      : {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
-        # Test básico
+        print(f"GPU              : {torch.cuda.get_device_name(0)}")
+        print(f"Total VRAM       : {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
+        # Basic test
         x = torch.randn(100, 100).cuda()
         y = torch.randn(100, 100).cuda()
         z = x @ y
-        print(f"Multiplicación en GPU: OK — resultado shape {z.shape}")
+        print(f"GPU matrix multiply: OK — result shape {z.shape}")
     else:
-        print("\nCUDA no disponible. Posibles causas:")
-        print("  1. Driver NVIDIA desactualizado o corrupto")
-        print("  2. PyTorch instalado sin soporte CUDA correcto")
-        print("  3. GPU no reconocida por el sistema")
+        print("\nCUDA not available. Possible causes:")
+        print("  1. NVIDIA driver outdated or corrupted")
+        print("  2. PyTorch installed without proper CUDA support")
+        print("  3. GPU not recognized by the system")
 except ImportError as e:
-    print(f"Error al importar torch: {e}")
+    print(f"Error importing torch: {e}")

@@ -1,6 +1,6 @@
 from obspy import UTCDateTime
 
-# ─── Región geográfica: Ecuador ───────────────────────────────────────────────
+# ─── Geographic region: Ecuador ───────────────────────────────────────────────
 DOMAIN = {
     "minlatitude":  -5.5,
     "maxlatitude":   2.0,
@@ -8,67 +8,67 @@ DOMAIN = {
     "maxlongitude": -74.5,
 }
 
-# ─── Rango temporal ───────────────────────────────────────────────────────────
+# ─── Time range ───────────────────────────────────────────────────────────────
 START_TIME = UTCDateTime("2014-01-01")
 END_TIME   = UTCDateTime("2024-12-31T23:59:59")
 
-# ─── Filtro de eventos ────────────────────────────────────────────────────────
+# ─── Event filter ─────────────────────────────────────────────────────────────
 MIN_MAGNITUDE = 4.0
-MAX_DEPTH_KM  = 700         # incluye sismos profundos de Sudamérica
+MAX_DEPTH_KM  = 700         # includes deep South American earthquakes
 
-# ─── Ventanas de descarga ─────────────────────────────────────────────────────
-PRE_ORIGIN_SEC  = 60        # segundos ANTES del origen  → captura ruido pre-sismo
-POST_ORIGIN_SEC = 300       # segundos DESPUÉS del origen → captura P + S + coda
+# ─── Download windows ─────────────────────────────────────────────────────────
+PRE_ORIGIN_SEC  = 60        # seconds BEFORE origin → captures pre-earthquake noise
+POST_ORIGIN_SEC = 300       # seconds AFTER origin  → captures P + S + coda
 
-# ─── Ruido: desplazamiento temporal respecto al evento ────────────────────────
-# Se descarga 1 hora antes del evento para evitar contaminación sísmica
+# ─── Noise: time offset relative to event ────────────────────────────────────
+# Downloaded 1 hour before the event to avoid seismic contamination
 NOISE_OFFSET_SEC = 3600
 
-# ─── Procesamiento de waveforms ───────────────────────────────────────────────
-TARGET_SAMPLING_RATE = 100.0   # Hz — resampling objetivo
-WINDOW_LENGTH_SEC    = 60      # duración final de cada muestra ML
-FREQMIN              = 1.0     # Hz — filtro pasa-banda
+# ─── Waveform processing ──────────────────────────────────────────────────────
+TARGET_SAMPLING_RATE = 100.0   # Hz — target resampling rate
+WINDOW_LENGTH_SEC    = 60      # final duration of each ML sample
+FREQMIN              = 1.0     # Hz — bandpass filter
 FREQMAX              = 20.0    # Hz
 
-# ─── Canales (orden de prioridad) ─────────────────────────────────────────────
+# ─── Channels (priority order) ────────────────────────────────────────────────
 CHANNEL_PRIORITIES = [
-    "HH[ZNE12]",   # alta frecuencia de muestreo (100-200 sps) — preferido
-    "BH[ZNE12]",   # banda ancha estándar (20-40 sps)
-    "EH[ZNE12]",   # corto periodo (100 sps)
-    "SH[ZNE12]",   # corto periodo lento
+    "HH[ZNE12]",   # high sampling rate (100-200 sps) — preferred
+    "BH[ZNE12]",   # standard broadband (20-40 sps)
+    "EH[ZNE12]",   # short period (100 sps)
+    "SH[ZNE12]",   # slow short period
 ]
 
-# ─── Proveedores FDSN para Mass Downloader ────────────────────────────────────
-# Estos centros tienen buena cobertura en Sudamérica
+# ─── FDSN providers for Mass Downloader ──────────────────────────────────────
+# These centers have good coverage in South America
 FDSN_PROVIDERS = ["IRIS", "USGS", "GFZ", "ORFEUS", "RESIF"]
 
-# ─── Límite de eventos a descargar ────────────────────────────────────────────
-# None = descargar todos. Empieza con 300 para probar el pipeline.
-MAX_EVENTS = None   # catálogo completo
+# ─── Maximum events to download ───────────────────────────────────────────────
+# None = download all. Start with 300 to test the pipeline.
+MAX_EVENTS = None   # full catalog
 
 # ─── ASF HyP3 (InSAR On-Demand) ──────────────────────────────────────────────
-# Credenciales NASA Earthdata — registro gratuito en urs.earthdata.nasa.gov
-# Requerido por 09_download_insar.py para procesar InSAR Sentinel-1 con HyP3.
+# NASA Earthdata credentials — free registration at urs.earthdata.nasa.gov
+# Required by 09_download_insar.py to process Sentinel-1 InSAR with HyP3.
 ASF_USER     = "belen22"
 ASF_PASSWORD = "Domenicabelen22@"
 
-# ─── Remoción de respuesta instrumental ──────────────────────────────────────
-# Requiere StationXML en STATIONXML_DIR. Si un canal no tiene metadatos,
-# la estación se descarta (mezclar datos corregidos/no corregidos sesga el modelo).
-REMOVE_RESPONSE    = True          # False para desactivar y mantener comportamiento anterior
+# ─── Instrumental response removal ──────────────────────────────────────────
+# Requires StationXML in STATIONXML_DIR. If a channel has no metadata,
+# the station is discarded (mixing corrected/uncorrected data biases the model).
+REMOVE_RESPONSE    = True          # False to disable and keep previous behavior
 RESPONSE_OUTPUT    = "VEL"         # "DISP" | "VEL" | "ACC"
-# Pre-filtro coseno (Hz) antes de deconvolucionar: evita amplificar ruido fuera de banda.
-# (f1, f2, f3, f4): rampa 0→1 entre f1-f2, plano entre f2-f3, rampa 1→0 entre f3-f4.
+# Cosine pre-filter (Hz) before deconvolution: avoids amplifying out-of-band noise.
+# (f1, f2, f3, f4): ramp 0→1 between f1-f2, flat between f2-f3, ramp 1→0 between f3-f4.
 RESPONSE_PRE_FILT  = (0.5, 1.0, 40.0, 45.0)
 
-# ─── Rutas ────────────────────────────────────────────────────────────────────
+# ─── Paths ────────────────────────────────────────────────────────────────────
 DATA_DIR        = "data"
 CATALOG_PATH    = "data/catalog/ecuador_M4plus_2014_2024.xml"
 WAVEFORM_DIR    = "data/waveforms"
 STATIONXML_DIR  = "data/waveforms/stationxml"
 DATASET_PATH    = "data/dataset/seismic_dataset.h5"
 
-# ─── Región extendida (susceptibilidad + deslizamientos) ──────────────────────
+# ─── Extended region (susceptibility + landslides) ────────────────────────────
 SUSCEPTIBILITY_DOMAIN = {
     "minlatitude":  -6.0,
     "maxlatitude":   2.5,
@@ -77,19 +77,19 @@ SUSCEPTIBILITY_DOMAIN = {
 }
 
 # ─── Copernicus Data Space Ecosystem (Sentinel-2) ─────────────────────────────
-# Registro gratuito en: https://dataspace.copernicus.eu/
+# Free registration at: https://dataspace.copernicus.eu/
 CDSE_USER      = "belenbenites22@gmail.com"
 CDSE_PASSWORD  = "Domenicabelen22@"
 
-# Rango ampliado 3 años: captura temporadas secas múltiples y más tiles
+# Extended 3-year range: captures multiple dry seasons and more tiles
 S2_START_DATE  = "20210101"
 S2_END_DATE    = "20231231"
-S2_CLOUD_COVER = 40          # % máximo — Ecuador muy nublado, 20% deja muy pocos tiles
+S2_CLOUD_COVER = 40          # % maximum — Ecuador is very cloudy, 20% leaves too few tiles
 
-# Resolución del grid de análisis landslide (grados → ~1 km por celda)
+# Landslide analysis grid resolution (degrees → ~1 km per cell)
 S2_RESOLUTION_DEG = 0.01
 
-# ─── Isolation Forest (detección deslizamientos) ──────────────────────────────
-IF_CONTAMINATION = 0.03   # fracción esperada de píxeles anómalos (~deslizamientos)
+# ─── Isolation Forest (landslide detection) ───────────────────────────────────
+IF_CONTAMINATION = 0.03   # expected fraction of anomalous pixels (~landslides)
 IF_N_ESTIMATORS  = 400
 IF_RANDOM_STATE  = 42

@@ -1,23 +1,23 @@
 """
 06_cred_comparison.py
-Figuras estilo CRED: comparación ground truth vs predicción CNN.
+CRED-style figures: ground truth vs CNN prediction comparison.
 
-FUENTE DE DATOS:
-  - Waveforms : MiniSEED de data/waveforms/signal/ y noise/ (360 s por evento)
-  - Ground Truth: llegada P del ISC Bulletin (data/catalog/phase_picks.json)
-                  → si no hay pick P para esa estación, fallback al origen USGS
-                  → El GT salta en la llegada P, NO en el origen — coherente con
-                    el espectrograma (la energía aparece cuando llega la onda P)
-  - Predicción: ventana deslizante de 60 s con stride 2 s sobre el stream completo
-                → probabilidad ploteada en el INICIO de cada ventana
+DATA SOURCES:
+  - Waveforms  : MiniSEED from data/waveforms/signal/ and noise/ (360 s per event)
+  - Ground Truth: P arrival from ISC Bulletin (data/catalog/phase_picks.json)
+                  → if no P pick for that station, fallback to USGS origin
+                  → GT jumps at P arrival, NOT at origin — consistent with
+                    the spectrogram (energy appears when P wave arrives)
+  - Prediction: 60s sliding window with 2s stride over the full stream
+                → probability plotted at the START of each window
 
-3 paneles:
-  Panel 1 : TP — señal correctamente detectada (con pick P del ISC)
-  Panel 2 : TN — ruido correctamente rechazado (MiniSEED noise)
-  Panel 3 : FP — ruido confundido con señal sísmica (MiniSEED noise, p≥0.5)
-             Si no hay FP en MiniSEED → FN: señal sísmica perdida
+3 panels:
+  Panel 1 : TP — signal correctly detected (with ISC P pick)
+  Panel 2 : TN — noise correctly rejected (MiniSEED noise)
+  Panel 3 : FP — noise confused with seismic signal (MiniSEED noise, p≥0.5)
+             If no FP in MiniSEED → FN: missed seismic signal
 
-Salida: data/dataset/cred_comparison.png
+Output: data/dataset/cred_comparison.png
 """
 
 import sys
@@ -45,7 +45,7 @@ except ImportError:
 
 import config
 
-# ─── Parámetros ───────────────────────────────────────────────────────────────
+# ─── Parameters ───────────────────────────────────────────────────────────────
 DEVICE       = "cuda" if torch.cuda.is_available() else "cpu"
 MODEL_PATH   = "data/dataset/best_model.pt"
 SIGNAL_DIR   = Path("data/waveforms/signal")
@@ -57,27 +57,27 @@ OUT_PATH     = "data/dataset/cred_comparison_white.png"
 SR           = int(config.TARGET_SAMPLING_RATE)
 WIN_SEC      = config.WINDOW_LENGTH_SEC
 WIN_SAMP     = WIN_SEC * SR
-PRE_SEC      = config.PRE_ORIGIN_SEC   # 60 s — pre-origen en el stream MiniSEED
-STRIDE       = 2                       # stride de la ventana deslizante (s)
+PRE_SEC      = config.PRE_ORIGIN_SEC   # 60 s — pre-origin in MiniSEED stream
+STRIDE       = 2                       # sliding window stride (s)
 FREQMIN      = config.FREQMIN
 FREQMAX      = config.FREQMAX
-DISPLAY_SEC  = 240   # recortar a 240 s — evita que el GT se vea "muy largo"
+DISPLAY_SEC  = 240   # clip to 240 s — avoids GT looking "too long"
 
 print("=" * 60)
-print("Comparación CRED — 3 paneles")
+print("CRED Comparison — 3 panels")
 print("=" * 60)
-print(f"Dispositivo : {DEVICE}")
-print(f"Ground truth: llegada P (ISC) → fallback origen USGS")
-print(f"Predicción  : ventana {WIN_SEC}s · stride {STRIDE}s · t=inicio ventana")
+print(f"Device      : {DEVICE}")
+print(f"Ground truth: P arrival (ISC) → fallback USGS origin")
+print(f"Prediction  : {WIN_SEC}s window · {STRIDE}s stride · t=window start")
 
-# ─── Picks ISC ────────────────────────────────────────────────────────────────
+# ─── ISC Picks ────────────────────────────────────────────────────────────────
 picks_db = {}
 if PICKS_PATH.exists():
     with open(PICKS_PATH, "r", encoding="utf-8") as f:
         picks_db = json.load(f)
-    print(f"Picks ISC   : {len(picks_db)} eventos cargados")
+    print(f"ISC picks   : {len(picks_db)} events loaded")
 
-# ─── Modelo ───────────────────────────────────────────────────────────────────
+# ─── Model ────────────────────────────────────────────────────────────────────
 class ConvBlock(nn.Module):
     def __init__(self, in_ch, out_ch, kernel=7, pool=4, dropout=0.3):
         super().__init__()
@@ -106,7 +106,7 @@ class SeismicCNN(nn.Module):
 model = SeismicCNN().to(DEVICE)
 model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE))
 model.eval()
-print("Modelo      : cargado\n")
+print("Model       : loaded\n")
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 def preproc(data, sr_orig):
@@ -125,7 +125,7 @@ def preproc(data, sr_orig):
 
 
 def cargar_evento(folder):
-    """Devuelve (z, n, e, sta, p_stream_sec, s_stream_sec) o Nones si falla."""
+    """Returns (z, n, e, sta, p_stream_sec, s_stream_sec) or Nones on failure."""
     by_sta = defaultdict(dict)
     for f in folder.glob("*.mseed"):
         parts = f.stem.split(".")
@@ -154,7 +154,7 @@ def cargar_evento(folder):
             if ml < WIN_SAMP:
                 continue
 
-            # Buscar picks P/S para esta estación
+            # Look up P/S picks for this station
             sta_picks = ev_picks.get(sta, {})
             if not sta_picks:
                 for av_key, av_picks in ev_picks.items():
@@ -172,15 +172,15 @@ def cargar_evento(folder):
 
 
 def sliding_probs(z, n, e):
-    """Ventana deslizante: p(t) = decisión para la ventana que TERMINA en t.
+    """Sliding window: p(t) = decision for the window that ENDS at t.
 
-    ¿Por qué window END?
-      El modelo toma la decisión DESPUÉS de ver los 60s completos.
-      Con window START, p(t=60s) correspondería a la ventana [60,120s] que ya
-      contiene la P (que llega a t=87s), haciendo que el modelo "detecte" 27s
-      antes de que la energía aparezca en el espectrograma → incoherente.
-      Con window END, p(t=120s) = ventana [60,120s]: detección siempre DESPUÉS
-      de que la energía entra → coherente con el espectrograma.
+    Why window END?
+      The model makes its decision AFTER seeing the full 60s.
+      With window START, p(t=60s) would correspond to window [60,120s] which
+      already contains the P wave (arriving at t=87s), making the model "detect"
+      27s before the energy appears in the spectrogram → incoherent.
+      With window END, p(t=120s) = window [60,120s]: detection always AFTER
+      the energy enters → coherent with the spectrogram.
     """
     stride_samp = STRIDE * SR
     t_ends, probs = [], []
@@ -192,7 +192,7 @@ def sliding_probs(z, n, e):
             w   = np.clip(w / rms, -50, 50)
             xb  = torch.tensor(w[None], dtype=torch.float32).to(DEVICE)
             probs.append(torch.sigmoid(model(xb)).item())
-            t_ends.append((i + WIN_SAMP) / SR)   # FIN de ventana
+            t_ends.append((i + WIN_SAMP) / SR)   # END of window
             i += stride_samp
     return np.array(t_ends), np.array(probs)
 
@@ -205,14 +205,14 @@ def compute_spectrogram(sig, t_offset=0.0):
         return f, t + t_offset, np.log10(S + 1e-12)
 
 
-# ─── Construir los 3 casos ────────────────────────────────────────────────────
+# ─── Build the 3 cases ────────────────────────────────────────────────────────
 rng   = np.random.default_rng(42)
 cases = []
 
-# Panel 1: TP con pick P del ISC (preferido) o sin pick ──────────────────────
-print("[Panel 1] Buscando TP — preferencia a eventos con pick P ISC...")
+# Panel 1: TP with ISC P pick (preferred) or without pick ────────────────────
+print("[Panel 1] Searching for TP — preference to events with ISC P pick...")
 all_signal = sorted(SIGNAL_DIR.iterdir())
-# Ordenar: primero los que tienen picks en picks_db
+# Sort: events with picks first
 with_picks    = [f for f in all_signal if f.name in picks_db]
 without_picks = [f for f in all_signal if f.name not in picks_db]
 folders_tp    = list(rng.permutation(with_picks)) + list(rng.permutation(without_picks))
@@ -226,7 +226,7 @@ for folder in folders_tp:
     if p_max < 0.5:
         continue
     gt_onset = p_s if p_s is not None else float(PRE_SEC)
-    pick_src = f"P_ISC={p_s:.1f}s" if p_s is not None else f"origen USGS={PRE_SEC}s (sin pick ISC)"
+    pick_src = f"P_ISC={p_s:.1f}s" if p_s is not None else f"USGS origin={PRE_SEC}s (no ISC pick)"
     cases.append(dict(
         label      = "TP — Correct Detection",
         tipo       = "TP",
@@ -242,11 +242,11 @@ for folder in folders_tp:
     print(f"  ✓ {folder.name}  sta={sta}  p_max={p_max:.3f}  {pick_src}")
     break
 
-# Panel 2: TN — ruido ambiental confirmado (HDF5) ────────────────────────────
-# Ecuador muy activo: los MiniSEED de noise a menudo contienen sismos de otras
-# zonas. Usamos el HDF5 test set (ventanas de 60s verificadas durante entrenamiento)
-# para garantizar un TN con p≈0: ruido ambiental real sin contaminación sísmica.
-print("[Panel 2] Buscando TN limpio en HDF5 test set...")
+# Panel 2: TN — confirmed ambient noise (HDF5) ───────────────────────────────
+# Ecuador is very active: MiniSEED noise files often contain earthquakes from other
+# regions. We use the HDF5 test set (60s windows verified during training)
+# to guarantee a TN with p≈0: real ambient noise without seismic contamination.
+print("[Panel 2] Searching for clean TN in HDF5 test set...")
 with h5py.File(DATASET_PATH, "r") as f:
     X_all    = f["X"][:]
     y_all    = f["y"][:]
@@ -256,7 +256,7 @@ test_idx = np.where(split_all == 2)[0]
 X_test   = X_all[test_idx]
 y_test   = y_all[test_idx]
 
-# Inferencia rápida sobre test set para encontrar TN con p más bajo
+# Quick inference over test set to find TN with lowest p
 with torch.no_grad():
     probs_test = []
     for i in range(0, len(X_test), 256):
@@ -264,9 +264,9 @@ with torch.no_grad():
         probs_test.extend(torch.sigmoid(model(xb)).cpu().numpy().tolist())
 probs_test = np.array(probs_test)
 
-tn_mask   = (y_test == 0) & (probs_test < 0.05)   # ruido confirmado, p muy bajo
-tn_sorted = np.argsort(probs_test[tn_mask])        # más bajo primero
-tn_ids    = np.where(tn_mask)[0][tn_sorted[:5]]    # top-5 más seguros
+tn_mask   = (y_test == 0) & (probs_test < 0.05)   # confirmed noise, very low p
+tn_sorted = np.argsort(probs_test[tn_mask])        # lowest first
+tn_ids    = np.where(tn_mask)[0][tn_sorted[:5]]    # top-5 most confident
 
 chosen_tn = tn_ids[0]
 z_tn, n_tn, e_tn = X_test[chosen_tn]
@@ -282,14 +282,14 @@ cases.append(dict(
     p_sec      = None,
     s_sec      = None,
     event_id   = (f"HDF5 test sample #{chosen_tn}  "
-                  f"GT: ruido ambiental (stream 1h antes del evento)  "
-                  f"p_modelo={probs_test[chosen_tn]:.4f}"),
+                  f"GT: ambient noise (stream 1h before event)  "
+                  f"p_model={probs_test[chosen_tn]:.4f}"),
     p_max      = float(probs_test[chosen_tn]),
 ))
 print(f"  ✓ HDF5 TN sample #{chosen_tn}  p={probs_test[chosen_tn]:.5f}")
 
-# Panel 3: FP — ruido confundido con señal (MiniSEED) ────────────────────────
-print("[Panel 3] Buscando FP en MiniSEED noise (p≥0.5)...")
+# Panel 3: FP — noise confused with signal (MiniSEED) ───────────────────────
+print("[Panel 3] Searching for FP in MiniSEED noise (p≥0.5)...")
 fp_found = False
 for folder in rng.permutation(sorted(NOISE_DIR.iterdir())):
     z, n, e, sta, _, _ = cargar_evento(folder)
@@ -297,7 +297,7 @@ for folder in rng.permutation(sorted(NOISE_DIR.iterdir())):
         continue
     t_c, probs = sliding_probs(z, n, e)
     if float(probs.max()) < 0.5:
-        continue   # no hay FP aquí
+        continue   # no FP here
 
     cases.append(dict(
         label      = "FP — False Alarm (noise → model says seismic)",
@@ -308,7 +308,7 @@ for folder in rng.permutation(sorted(NOISE_DIR.iterdir())):
         gt_onset   = None,              # GT=0 (es ruido real)
         p_sec      = None,
         s_sec      = None,
-        event_id   = f"{folder.name}  [{sta}]  GT: ruido — prob falsa={probs.max():.3f}",
+        event_id   = f"{folder.name}  [{sta}]  GT: noise — false prob={probs.max():.3f}",
         p_max      = float(probs.max()),
     ))
     print(f"  ✓ {folder.name}  sta={sta}  p_max={probs.max():.3f}  (FP)")
@@ -316,14 +316,14 @@ for folder in rng.permutation(sorted(NOISE_DIR.iterdir())):
     break
 
 if not fp_found:
-    print("  No hay FP en MiniSEED. Buscando FN (señal perdida)...")
+    print("  No FP in MiniSEED. Searching for FN (missed signal)...")
     for folder in rng.permutation(sorted(SIGNAL_DIR.iterdir())):
         z, n, e, sta, p_s, s_s = cargar_evento(folder)
         if z is None:
             continue
         t_c, probs = sliding_probs(z, n, e)
         if float(probs.max()) >= 0.5:
-            continue   # detectó → no es FN
+            continue   # detected → not FN
         gt_onset = p_s if p_s is not None else float(PRE_SEC)
         pick_src = f"P_ISC={p_s:.1f}s" if p_s is not None else f"origin={PRE_SEC}s"
         cases.append(dict(
@@ -341,23 +341,23 @@ if not fp_found:
         print(f"  ✓ FN: {folder.name}  p_max={probs.max():.3f}")
         break
 
-print(f"\nPaneles listos: {len(cases)}\n")
+print(f"\nPanels ready: {len(cases)}\n")
 
-# ─── Paleta visual (fondo blanco) ─────────────────────────────────────────────
+# ─── Visual palette (white background) ────────────────────────────────────────
 BG        = "#ffffff"      # fondo principal
 BG_AX     = "#f4f6f9"      # fondo de ejes
 BG_PANEL  = "#eaecf0"      # fondo de separador entre paneles
 COL_Z     = "#1565c0"      # dark blue
 COL_N     = "#1b6b3a"      # dark green
 COL_E     = "#c2410c"      # dark orange
-COL_ORIG  = "#b45309"      # dark amber: origen USGS
-COL_P     = "#1d4ed8"      # dark blue: llegada P ISC
-COL_S     = "#92400e"      # dark amber: llegada S ISC
-COL_GT    = "#065f46"      # dark emerald: señal real (GT)
+COL_ORIG  = "#b45309"      # dark amber: USGS origin
+COL_P     = "#1d4ed8"      # dark blue: ISC P arrival
+COL_S     = "#92400e"      # dark amber: ISC S arrival
+COL_GT    = "#065f46"      # dark emerald: ground truth signal
 COL_DET   = "#b91c1c"      # dark red: detectado
 COL_NDET  = "#1e40af"      # dark blue: no detectado
 COL_THOLD = "#9ca3af"      # gray: umbral
-COL_ENV   = "#d97706"      # amber: envolvente RMS
+COL_ENV   = "#d97706"      # amber: RMS envelope
 
 TIPO_COLOR  = {"TP": "#34d399", "TN": "#60a5fa", "FP": "#f87171", "FN": "#fb923c"}
 TIPO_LABEL  = {
@@ -391,7 +391,7 @@ FS_PSD    = 7.5   # PSD sidebar label
 
 
 def rms_envelope(sig, sr, win_sec=3.0):
-    """Envolvente RMS con ventana deslizante de win_sec segundos."""
+    """RMS envelope with a sliding window of win_sec seconds."""
     w = max(1, int(win_sec * sr))
     t, env = [], []
     for i in range(0, len(sig) - w, w // 4):
@@ -401,7 +401,7 @@ def rms_envelope(sig, sr, win_sec=3.0):
 
 
 def psd_profile(sig, sr):
-    """PSD media en Hz para perfil lateral."""
+    """Mean PSD in Hz for side profile."""
     f, p = welch(sig, fs=sr, nperseg=min(512, len(sig)//4))
     return f, 10 * np.log10(p + 1e-30)
 
@@ -469,7 +469,7 @@ def draw_panel(fig, outer_spec, case, panel_idx):
                        labelsize=FS_TICK, length=3, width=0.6)
         ax.grid(True, axis="x", color="#e5e7eb", lw=0.4, ls="--", zorder=0)
 
-    # ── Row 1: Waveforms + RMS envelope ─────────────────────────────────
+    # ── Row 1: Waveforms + RMS envelope ──────────────────────────────────
     scale = max(np.max(np.abs(z)), np.max(np.abs(n)), np.max(np.abs(e)), 1e-9)
     off   = 2.4
     for sig, col, lbl, offset in [
@@ -600,7 +600,7 @@ def draw_panel(fig, outer_spec, case, panel_idx):
 
     # GT onset label — placed left/right depending on position
     if gt_onset is not None:
-        src_tag  = "ISC P-pick" if (p_sec and gt_onset == p_sec) else "USGS origin"
+        src_tag  = "ISC P-pick" if (p_sec and abs(gt_onset - p_sec) < 0.01) else "USGS origin"
         lbl_side = "right" if gt_onset < xlim[0] + xspan * 0.55 else "left"
         lbl_x    = gt_onset + (xspan*0.012 if lbl_side=="right" else -xspan*0.012)
         ha_gt    = "left" if lbl_side == "right" else "right"
@@ -745,4 +745,3 @@ print("\nSaving figure...")
 plt.savefig(OUT_PATH, dpi=160, bbox_inches="tight", facecolor=BG)
 plt.close()
 print(f"Figure saved: {OUT_PATH}")
-print(f"Figura guardada: {OUT_PATH}")

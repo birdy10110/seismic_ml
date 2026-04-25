@@ -1,17 +1,17 @@
 """
 13_visualize_landslides.py
-Mapa profesional de detección de deslizamientos — Ecuador
+Professional landslide detection map — Ecuador
 
-Diseño de 3 paneles:
-  Panel 1 : Hillshade DEM + heatmap de riesgo (solo zonas de alto score son visibles)
-  Panel 2 : Compuesto falso color Sentinel-2 (B8A/B11/B04) + candidatos con contorno
-  Panel 3 : InSAR Sentinel-1 — velocidad LOS (mm/año) con candidatos superpuestos
+3-panel design:
+  Panel 1 : Hillshade DEM + risk heatmap (only high-score zones are visible)
+  Panel 2 : Sentinel-2 false color composite (B8A/B11/B04) + candidates with outline
+  Panel 3 : Sentinel-1 InSAR — LOS velocity (mm/yr) with candidates overlaid
 
 Input :
   data/risk/landslide_anomaly_score.tif
   data/risk/landslide_mask.tif
   data/risk/landslide_stats.json
-  data/geodata/landslide_features.tif   ← bandas S2 para compuesto RGB
+  data/geodata/landslide_features.tif   ← S2 bands for RGB composite
   data/geodata/ecuador_dem.tif
   data/geodata/ne_countries/
 
@@ -51,9 +51,9 @@ MASK_PATH     = Path("data/risk/landslide_mask.tif")
 STATS_PATH    = Path("data/risk/landslide_stats.json")
 FEATURES_PATH = Path("data/geodata/landslide_features.tif")
 DEM_PATH      = Path("data/geodata/ecuador_dem.tif")
-# Fuentes de límites (orden de preferencia por resolución)
-GADM_ECU      = Path("data/geodata/gadm_ecuador/gadm41_ECU_0.shp")      # alta resolución
-NE10M_DIR     = Path("data/geodata/ne_10m_countries")                    # vecinos 10m
+# Boundary sources (priority order by resolution)
+GADM_ECU      = Path("data/geodata/gadm_ecuador/gadm41_ECU_0.shp")      # high resolution
+NE10M_DIR     = Path("data/geodata/ne_10m_countries")                    # neighbors 10m
 BORDER_DIR    = Path("data/geodata/ne_countries")                        # fallback 110m
 OUT_PNG       = Path("data/risk/landslide_map_white.png")
 
@@ -63,7 +63,7 @@ if not SCORE_PATH.exists():
     print(f"ERROR: {SCORE_PATH} not found. Run: python 12_train_isolation_forest.py")
     sys.exit(1)
 
-# ─── Cargar rasters ──────────────────────────────────────────────────────────
+# ─── Load rasters ─────────────────────────────────────────────────────────────
 with rasterio.open(SCORE_PATH) as src:
     score_raw     = src.read(1).astype(np.float32)
     bounds        = src.bounds
@@ -81,11 +81,11 @@ if STATS_PATH.exists():
     with open(STATS_PATH) as f:
         stats = json.load(f)
 
-# ─── Cargar geometrías ───────────────────────────────────────────────────────
+# ─── Load geometries ──────────────────────────────────────────────────────────
 ecuador_geom = None
 neighbors    = None
 
-# 1. GADM Ecuador — contorno nacional de alta resolución
+# 1. GADM Ecuador — high-resolution national boundary
 if GADM_ECU.exists():
     try:
         ecuador_geom = gpd.read_file(GADM_ECU)
@@ -93,7 +93,7 @@ if GADM_ECU.exists():
     except Exception as e:
         print(f"  GADM load failed: {e}")
 
-# 2. NE 10m para países vecinos
+# 2. NE 10m for neighboring countries
 ne10m_shp = NE10M_DIR / "ne_10m_admin_0_countries.shp"
 if ne10m_shp.exists():
     try:
@@ -103,7 +103,7 @@ if ne10m_shp.exists():
     except Exception as e:
         print(f"  NE10m neighbors failed: {e}")
 
-# 3. Fallback NE 110m si algo falla
+# 3. Fallback NE 110m if something fails
 if ecuador_geom is None and BORDER_DIR.exists():
     for shp in BORDER_DIR.rglob("*.shp"):
         try:
@@ -123,7 +123,7 @@ if ecuador_geom is None and BORDER_DIR.exists():
 
 
 def ecuador_mask_2d():
-    """Máscara booleana: True = fuera de Ecuador (océano/vecinos)."""
+    """Boolean mask: True = outside Ecuador (ocean/neighbors)."""
     if ecuador_geom is None:
         return None
     geoms = [mapping(g) for g in ecuador_geom.geometry]
@@ -132,7 +132,7 @@ def ecuador_mask_2d():
 
 
 def clip_to_ecuador(arr, outside_val=np.nan):
-    """Pone outside_val en celdas fuera de Ecuador."""
+    """Sets outside_val for cells outside Ecuador."""
     omask = ecuador_mask_2d()
     if omask is None:
         return arr
@@ -141,7 +141,7 @@ def clip_to_ecuador(arr, outside_val=np.nan):
     return out
 
 
-# ─── Recortar score y máscara ────────────────────────────────────────────────
+# ─── Clip score and mask ──────────────────────────────────────────────────────
 score = clip_to_ecuador(score_raw)
 mask  = mask_raw.copy()
 if ecuador_mask_2d() is not None:
@@ -150,7 +150,7 @@ mask[mask == 0] = 0.0
 mask[mask == 1] = 1.0
 
 
-# ─── Hillshade del DEM (reproyectar a 850×850) ───────────────────────────────
+# ─── DEM hillshade (reproject to 850×850) ────────────────────────────────────
 hillshade = None
 if DEM_PATH.exists():
     print("Computing hillshade...")
@@ -176,7 +176,7 @@ if DEM_PATH.exists():
         print(f"  Hillshade failed: {e}")
 
 
-# ─── InSAR Sentinel-1: velocidad LOS y coherencia desde features TIF ─────────
+# ─── InSAR Sentinel-1: LOS velocity and coherence from features TIF ──────────
 insar_vel = None
 insar_coh = None
 if FEATURES_PATH.exists():
@@ -191,30 +191,30 @@ if FEATURES_PATH.exists():
         if insar_vel is not None:
             if omask is not None:
                 insar_vel[omask] = np.nan
-            # Ceros son nodata (rellenados con mediana en script 11)
-            # Clip a percentiles p5–p95 para mostrar variación real
+            # Zeros are nodata (filled with median in script 11)
+            # Clip to p5–p95 percentiles to show real variation
             valid = insar_vel[~np.isnan(insar_vel)]
             vlo = float(np.percentile(valid, 5))
             vhi = float(np.percentile(valid, 95))
             insar_vel_display = np.clip(insar_vel, vlo, vhi)
-            print(f"  InSAR vel LOS: rango display [{vlo:.1f}, {vhi:.1f}] mm/yr")
+            print(f"  InSAR vel LOS: display range [{vlo:.1f}, {vhi:.1f}] mm/yr")
         if insar_coh is not None and omask is not None:
             insar_coh[omask] = np.nan
     except Exception as e:
         print(f"  InSAR load failed: {e}")
         insar_vel = None
 
-# ─── Compuesto falso color S2: B8A(NIR)→R, B11(SWIR1)→G, B04(Red)→B ─────────
-# Revela: vegetación=rojo intenso, suelo expuesto=blanco/crema, cicatrices=gris/blanco
+# ─── S2 false color composite: B8A(NIR)→R, B11(SWIR1)→G, B04(Red)→B ─────────
+# Reveals: vegetation=intense red, bare soil=white/cream, scars=gray/white
 s2_rgb = None
 if FEATURES_PATH.exists():
     print("Building S2 false color composite (B8A/B11/B04)...")
     try:
         with rasterio.open(FEATURES_PATH) as src:
-            # Bandas en el orden del stack: 4=B8A, 5=B11, 3=B04 (índice 0-based: 3,4,2)
-            b8a  = src.read(4).astype(np.float32)   # NIR  → canal R
-            b11  = src.read(5).astype(np.float32)   # SWIR → canal G
-            b04  = src.read(3).astype(np.float32)   # Red  → canal B
+            # Bands in stack order: 4=B8A, 5=B11, 3=B04 (0-based index: 3,4,2)
+            b8a  = src.read(4).astype(np.float32)   # NIR  → R channel
+            b11  = src.read(5).astype(np.float32)   # SWIR → G channel
+            b04  = src.read(3).astype(np.float32)   # Red  → B channel
 
         def stretch(band, p_lo=2, p_hi=98):
             lo = np.nanpercentile(band[band > 0], p_lo)
@@ -226,11 +226,11 @@ if FEATURES_PATH.exists():
         g = stretch(b11)
         b = stretch(b04)
 
-        # Combinar en RGB y leve gamma para mejorar contraste
+        # Combine into RGB and apply slight gamma for better contrast
         rgb = np.stack([r, g, b], axis=-1)
         rgb = np.power(np.clip(rgb, 0, 1), 0.75)
 
-        # Aplicar silueta Ecuador
+        # Apply Ecuador silhouette
         omask = ecuador_mask_2d()
         if omask is not None:
             rgb[omask] = np.nan
@@ -241,37 +241,37 @@ if FEATURES_PATH.exists():
         print(f"  S2 composite failed: {e}")
 
 
-# ─── Score: solo mostrar zona de alto riesgo (percentil ≥ 60) ────────────────
-# Todo lo "normal" queda transparente → el hillshade domina visualmente
+# ─── Score: only show high-risk zone (percentile ≥ 60) ───────────────────────
+# Everything "normal" stays transparent → hillshade dominates visually
 p_thresh = float(np.nanpercentile(score[~np.isnan(score)], 60))
 p_max    = float(np.nanpercentile(score[~np.isnan(score)], 99.5))
 
 score_display = score.copy()
-score_display[score_display < p_thresh] = np.nan   # zonas normales = transparentes
+score_display[score_display < p_thresh] = np.nan   # normal zones = transparent
 
-# Suavizado leve del heatmap para aspecto natural
+# Slight smoothing of heatmap for natural appearance
 _fill = float(np.nanmedian(score_display[~np.isnan(score_display)]))
 _tmp  = np.where(np.isnan(score_display), _fill, score_display)
 _smo  = gaussian_filter(_tmp.astype(np.float64), sigma=0.8)
 score_display = np.where(np.isnan(score_display), np.nan, _smo).astype(np.float32)
 
-# Paleta: crema → amarillo → naranja → rojo oscuro (escala de riesgo)
+# Palette: cream → yellow → orange → dark red (risk scale)
 cmap_risk = LinearSegmentedColormap.from_list(
     "risk",
     ["#ffffcc", "#fed976", "#fd8d3c", "#e31a1c", "#800026"],
     N=256
 )
-cmap_risk.set_bad(color="none")   # NaN = completamente transparente
+cmap_risk.set_bad(color="none")   # NaN = completely transparent
 vmin_r = p_thresh
 vmax_r = p_max
 
-# ─── Métricas ────────────────────────────────────────────────────────────────
+# ─── Metrics ──────────────────────────────────────────────────────────────────
 n_anom = stats.get("n_anomalies", int(np.nansum(mask == 1)))
 frac   = stats.get("anomaly_fraction", 0) * 100
 contam = stats.get("contamination", 0)
 n_feat = stats.get("n_features", "?")
 
-# ─── Figura ──────────────────────────────────────────────────────────────────
+# ─── Figure ───────────────────────────────────────────────────────────────────
 BG_MAP = "#ffffff"
 fig = plt.figure(figsize=(26, 10), facecolor=BG_MAP)
 fig.patch.set_facecolor(BG_MAP)
@@ -325,7 +325,7 @@ fig.text(
 )
 
 
-# ─── Helper: estilo común de ejes de mapa ────────────────────────────────────
+# ─── Helper: common map axes style ───────────────────────────────────────────
 def style_ax(ax, title, ocean_color="#c8dff0"):
     ax.set_facecolor(ocean_color)
     ax.set_xlim(bounds.left,  bounds.right)
@@ -361,8 +361,8 @@ def draw_hs(ax, alpha=0.80):
 def draw_border(ax):
     if ecuador_geom is None:
         return
-    # Halo exterior negro (sombra) → línea blanca fina encima
-    # El GADM tiene resolución submétrica → se ven todos los accidentes costeros
+    # Black outer halo (shadow) → thin white line on top
+    # GADM has sub-meter resolution → all coastal features are visible
     ecuador_geom.boundary.plot(
         ax=ax, color="#2d3748", linewidth=1.2, zorder=8,
         path_effects=[
@@ -384,9 +384,9 @@ def add_labels(ax):
 # ── Panel 1: Hillshade + Risk Heatmap ─────────────────────────────────────────
 style_ax(ax1, "Anomaly Risk Score")
 draw_neighbors(ax1)
-draw_hs(ax1, alpha=0.82)   # hillshade prominente como base
+draw_hs(ax1, alpha=0.82)   # prominent hillshade as base
 
-# Heatmap de riesgo: solo zona alta (≥ p60), completamente transparente en zona normal
+# Risk heatmap: only high zone (≥ p60), completely transparent in normal zone
 im1 = ax1.imshow(
     score_display, extent=extent, origin="upper",
     cmap=cmap_risk, vmin=vmin_r, vmax=vmax_r,
@@ -401,20 +401,20 @@ cbar1.ax.tick_params(labelsize=9, colors="#374151")
 cbar1.outline.set_edgecolor("#b0bec5")
 cbar1.ax.yaxis.set_tick_params(color="#374151")
 
-# ── Panel 2: Compuesto S2 + Candidatos ────────────────────────────────────────
+# ── Panel 2: S2 Composite + Candidates ────────────────────────────────────────
 style_ax(ax2, "Landslide Candidates on S2 False Color")
 draw_neighbors(ax2)
 
 if s2_rgb is not None:
-    # Fondo: compuesto S2 falso color
+    # Background: S2 false color composite
     ax2.imshow(s2_rgb, extent=extent, origin="upper",
                aspect="auto", interpolation="bilinear", zorder=3)
-    # Hillshade sutil encima para dar relieve
+    # Subtle hillshade overlay for relief
     draw_hs(ax2, alpha=0.30)
 else:
     draw_hs(ax2, alpha=0.82)
 
-# Candidatos: relleno rojo semi-transparente
+# Candidates: semi-transparent red fill
 mask_cand = np.where(mask == 1, 1.0, np.nan)
 cmap_cand = mcolors.ListedColormap(["#ff2222"])
 cmap_cand.set_bad(color="none")
@@ -425,7 +425,7 @@ ax2.imshow(mask_cand, extent=extent, origin="upper",
 draw_border(ax2)
 add_labels(ax2)
 
-# Leyenda compacta
+# Compact legend
 patches = [
     mpatches.Patch(facecolor="#cc4444", alpha=0.8, edgecolor="#ff8888",
                    linewidth=0.6, label=f"Candidate zones\n({n_anom:,} cells · {frac:.1f}%)"),
@@ -437,13 +437,13 @@ leg = ax2.legend(handles=patches, loc="lower left", fontsize=9.5,
                  labelcolor="#111827", facecolor="#f7fafc")
 leg.get_frame().set_linewidth(0.5)
 
-# ── Panel 3: InSAR Sentinel-1 — velocidad LOS ────────────────────────────────
+# ── Panel 3: Sentinel-1 InSAR — LOS velocity ──────────────────────────────────
 style_ax(ax3, "Sentinel-1 InSAR — LOS Velocity (mm/yr)")
 draw_neighbors(ax3)
 draw_hs(ax3, alpha=0.55)
 
 if insar_vel is not None:
-    cmap_insar = plt.get_cmap("RdBu")   # azul=negativo (subsidencia), rojo=positivo (ascenso)
+    cmap_insar = plt.get_cmap("RdBu")   # blue=negative (subsidence), red=positive (uplift)
     cmap_insar.set_bad(color="none")
     vabs = max(abs(vlo), abs(vhi))
     im3 = ax3.imshow(
@@ -451,7 +451,7 @@ if insar_vel is not None:
         cmap=cmap_insar, vmin=-vabs, vmax=vabs,
         alpha=0.82, aspect="auto", interpolation="bilinear", zorder=4,
     )
-    # Candidatos superpuestos como contorno
+    # Candidates overlaid as outline
     ax3.imshow(mask_cand, extent=extent, origin="upper",
                cmap=mcolors.ListedColormap(["#ffff00"]),
                vmin=0.5, vmax=1.5,
@@ -481,7 +481,7 @@ else:
              ha="center", va="center", transform=ax3.transAxes,
              fontsize=10, color="#aaaaaa")
 
-# ─── Fuente de datos ─────────────────────────────────────────────────────────
+# ─── Data sources ─────────────────────────────────────────────────────────────
 fig.text(
     0.5, 0.01,
     "Sources: Sentinel-2 L2A (CDSE/ESA)  ·  SRTM 90m (CGIAR-CSI)  ·  "
@@ -489,7 +489,7 @@ fig.text(
     ha="center", fontsize=8.5, color="#6b7280", style="italic",
 )
 
-# ─── Guardar ─────────────────────────────────────────────────────────────────
+# ─── Save ─────────────────────────────────────────────────────────────────────
 plt.savefig(OUT_PNG, dpi=180, bbox_inches="tight", facecolor=fig.get_facecolor())
 plt.close()
 

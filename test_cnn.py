@@ -1,16 +1,16 @@
 """
 test_cnn.py
-Prueba rápida del modelo CNN entrenado sobre el conjunto de test.
+Quick test of the trained CNN model on the test set.
 
-Muestra:
-  - Matriz de confusión
-  - Reporte de clasificación (precision, recall, F1)
-  - Distribución de probabilidades predichas
-  - 3 ejemplos de señal correctamente clasificada
-  - 3 ejemplos de ruido correctamente clasificado
-  - Todos los errores (FP y FN) si los hay
+Shows:
+  - Confusion matrix
+  - Classification report (precision, recall, F1)
+  - Predicted probability distribution
+  - 3 correctly classified signal examples
+  - 3 correctly classified noise examples
+  - All errors (FP and FN) if any
 
-Uso:
+Usage:
     PYTHONUTF8=1 python test_cnn.py
 """
 
@@ -34,7 +34,7 @@ MODEL_PATH = "data/dataset/best_model.pt"
 OUT_PATH   = "data/dataset/test_results.png"
 
 
-# ─── Arquitectura (idéntica a 04_train_model.py) ─────────────────────────────
+# ─── Architecture (identical to 04_train_model.py) ────────────────────────────
 
 class ConvBlock(nn.Module):
     def __init__(self, in_ch, out_ch, kernel=7, stride=1, pool=4, dropout=0.3):
@@ -88,42 +88,42 @@ class SeismicDataset(Dataset):
         return self.X[idx], self.y[idx]
 
 
-# ─── Carga ────────────────────────────────────────────────────────────────────
+# ─── Load ─────────────────────────────────────────────────────────────────────
 
-print(f"Dispositivo: {DEVICE}")
+print(f"Device: {DEVICE}")
 
 if not os.path.exists(config.DATASET_PATH):
-    print(f"ERROR: No se encontró {config.DATASET_PATH}")
-    print("Ejecuta primero: python 03_build_dataset.py")
+    print(f"ERROR: {config.DATASET_PATH} not found")
+    print("Run first: python 03_build_dataset.py")
     sys.exit(1)
 
 if not os.path.exists(MODEL_PATH):
-    print(f"ERROR: No se encontró {MODEL_PATH}")
-    print("Ejecuta primero: python 04_train_model.py")
+    print(f"ERROR: {MODEL_PATH} not found")
+    print("Run first: python 04_train_model.py")
     sys.exit(1)
 
-print("Cargando dataset...")
+print("Loading dataset...")
 with h5py.File(config.DATASET_PATH, "r") as f:
     X     = f["X"][:]
     y     = f["y"][:]
     split = f["split"][:]
 
 test_idx = np.where(split == 2)[0]
-print(f"  Total muestras : {len(X)}")
-print(f"  Muestras test  : {len(test_idx)}  "
-      f"(señal={int((y[test_idx]==1).sum())}  ruido={int((y[test_idx]==0).sum())})")
+print(f"  Total samples : {len(X)}")
+print(f"  Test samples  : {len(test_idx)}  "
+      f"(signal={int((y[test_idx]==1).sum())}  noise={int((y[test_idx]==0).sum())})")
 
 dataset  = SeismicDataset(X, y)
 test_ds  = Subset(dataset, test_idx)
 test_dl  = DataLoader(test_ds, batch_size=BATCH_SIZE, shuffle=False)
 
-print("Cargando modelo...")
+print("Loading model...")
 model = SeismicCNN().to(DEVICE)
 model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE))
 model.eval()
 
 
-# ─── Inferencia ───────────────────────────────────────────────────────────────
+# ─── Inference ────────────────────────────────────────────────────────────────
 
 all_probs  = []
 all_labels = []
@@ -141,23 +141,23 @@ labels = np.array(all_labels, dtype=int)
 preds  = (probs >= 0.5).astype(int)
 
 
-# ─── Métricas ─────────────────────────────────────────────────────────────────
+# ─── Metrics ──────────────────────────────────────────────────────────────────
 
 print("\n" + "=" * 55)
-print("RESULTADOS EN TEST")
+print("TEST RESULTS")
 print("=" * 55)
 
 cm = confusion_matrix(labels, preds)
 tn, fp, fn, tp = cm.ravel()
-print(f"\nMatriz de confusión:")
-print(f"          Pred Ruido  Pred Señal")
-print(f"Real Ruido    {tn:5d}      {fp:5d}   ← Falsos Positivos (FP)")
-print(f"Real Señal    {fn:5d}      {tp:5d}   ← Verdaderos Positivos (TP)")
+print(f"\nConfusion matrix:")
+print(f"            Pred Noise  Pred Signal")
+print(f"True Noise    {tn:5d}      {fp:5d}   ← False Positives (FP)")
+print(f"True Signal   {fn:5d}      {tp:5d}   ← True Positives (TP)")
 
-print(f"\nVerdaderos Negativos (TN) : {tn:5d}  ruido bien clasificado")
-print(f"Verdaderos Positivos (TP) : {tp:5d}  señal bien clasificada")
-print(f"Falsos Positivos    (FP)  : {fp:5d}  ruido confundido con señal")
-print(f"Falsos Negativos    (FN)  : {fn:5d}  señal perdida — más crítico")
+print(f"\nTrue Negatives  (TN) : {tn:5d}  noise correctly classified")
+print(f"True Positives  (TP) : {tp:5d}  signal correctly classified")
+print(f"False Positives (FP) : {fp:5d}  noise misclassified as signal")
+print(f"False Negatives (FN) : {fn:5d}  missed signal — most critical")
 
 accuracy = (tn + tp) / len(labels)
 precision = tp / (tp + fp) if (tp + fp) > 0 else 0
@@ -165,21 +165,21 @@ recall    = tp / (tp + fn) if (tp + fn) > 0 else 0
 f1        = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0
 
 print(f"\nAccuracy  : {accuracy:.4f}  ({accuracy*100:.2f}%)")
-print(f"Precision : {precision:.4f}  (de las señales detectadas, cuántas son reales)")
-print(f"Recall    : {recall:.4f}  (de todas las señales reales, cuántas detectó)")
+print(f"Precision : {precision:.4f}  (of detected signals, how many are real)")
+print(f"Recall    : {recall:.4f}  (of all real signals, how many were detected)")
 print(f"F1-score  : {f1:.4f}")
 
-print("\nReporte completo:")
+print("\nFull report:")
 print(classification_report(labels, preds,
-                             target_names=["Ruido", "Señal sísmica"],
+                             target_names=["Noise", "Seismic signal"],
                              digits=4))
 
-# Índices en el array original de test
+# Indices in the original test array
 test_labels_arr = y[test_idx]
 test_X_arr      = X[test_idx]
 
 
-# ─── Figuras ──────────────────────────────────────────────────────────────────
+# ─── Figures ──────────────────────────────────────────────────────────────────
 
 fig = plt.figure(figsize=(18, 14))
 fig.suptitle(f"Seismic CNN — Test Set ({len(test_idx)} samples)\n"
@@ -260,10 +260,10 @@ for k, (idx, title) in enumerate(zip(examples, subplot_titles)):
 
 plt.tight_layout()
 plt.savefig(OUT_PATH, dpi=150, bbox_inches="tight")
-print(f"\nFigura guardada en: {OUT_PATH}")
+print(f"\nFigure saved to: {OUT_PATH}")
 
 
-# ─── Resumen de errores ───────────────────────────────────────────────────────
+# ─── Error summary ────────────────────────────────────────────────────────────
 
 if fp + fn == 0:
     print("\nPerfect model on test set — zero errors.")

@@ -1,12 +1,12 @@
 """
 04_train_model.py
-CNN 1D para clasificación: señal sísmica (1) vs ruido ambiental (0).
+1D CNN for classification: seismic signal (1) vs ambient noise (0).
 
-Arquitectura: bloques Conv1D → BatchNorm → ReLU → MaxPool → Dropout
+Architecture: Conv1D blocks → BatchNorm → ReLU → MaxPool → Dropout
               Global Average Pooling → FC → Sigmoid
 
-Entrada : (batch, 3, 6000)   — 3 componentes, 60 s a 100 Hz
-Salida  : (batch, 1)         — probabilidad de ser señal sísmica
+Input : (batch, 3, 6000)   — 3 components, 60 s at 100 Hz
+Output: (batch, 1)         — probability of being seismic signal
 """
 
 import os
@@ -17,7 +17,7 @@ import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader, Subset
 from sklearn.metrics import classification_report, confusion_matrix, roc_curve, roc_auc_score
 import matplotlib
-matplotlib.use("Agg")   # sin display (funciona en cualquier entorno)
+matplotlib.use("Agg")   # no display (works in any environment)
 import matplotlib.pyplot as plt
 import argparse
 import config
@@ -31,15 +31,15 @@ MODEL_OUT    = _args.model_out
 _stem        = os.path.splitext(os.path.basename(MODEL_OUT))[0]
 
 DEVICE     = "cuda" if torch.cuda.is_available() else "cpu"
-BATCH_SIZE = 32        # MX330 tiene 2 GB VRAM → máximo 32
+BATCH_SIZE = 32        # MX330 has 2 GB VRAM → maximum 32
 EPOCHS     = 60
 LR         = 1e-3
 SEED       = 42
-EARLY_STOP_PATIENCE = 10   # detener si val_loss no mejora en N épocas
+EARLY_STOP_PATIENCE = 10   # stop if val_loss does not improve for N epochs
 
 torch.manual_seed(SEED)
 np.random.seed(SEED)
-print(f"Usando dispositivo: {DEVICE}")
+print(f"Using device: {DEVICE}")
 
 
 # ─── Dataset ──────────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ class SeismicDataset(Dataset):
         return self.X[idx], self.y[idx]
 
 
-# ─── Modelo ───────────────────────────────────────────────────────────────────
+# ─── Model ────────────────────────────────────────────────────────────────────
 
 class ConvBlock(nn.Module):
     def __init__(self, in_ch, out_ch, kernel=7, stride=1, pool=4, dropout=0.3):
@@ -76,8 +76,8 @@ class ConvBlock(nn.Module):
 
 class SeismicCNN(nn.Module):
     """
-    CNN 1D ligera — funciona bien en CPU.
-    Receptive field final ≈ 400 muestras (4 s a 100 Hz).
+    Lightweight 1D CNN — works well on CPU.
+    Final receptive field ≈ 400 samples (4 s at 100 Hz).
     """
     def __init__(self, n_channels=3, n_samples=6000):
         super().__init__()
@@ -100,26 +100,26 @@ class SeismicCNN(nn.Module):
         return self.head(self.gap(self.encoder(x))).squeeze(1)
 
 
-# ─── Cargar datos ─────────────────────────────────────────────────────────────
+# ─── Load data ────────────────────────────────────────────────────────────────
 
 if not os.path.exists(DATASET_PATH):
     raise FileNotFoundError(
-        f"No se encontró el dataset en {DATASET_PATH}.\n"
-        "Ejecuta primero: python 03_build_dataset.py"
+        f"Dataset not found at {DATASET_PATH}.\n"
+        "Run first: python 03_build_dataset.py"
     )
 
-print("Cargando dataset...")
+print("Loading dataset...")
 with h5py.File(DATASET_PATH, "r") as f:
     X     = f["X"][:]
     y     = f["y"][:]
-    split = f["split"][:]   # 0=train | 1=val | 2=test (asignado por evento en 03)
+    split = f["split"][:]   # 0=train | 1=val | 2=test (assigned by event in 03)
 
-print(f"  Shape X : {X.shape}")
-print(f"  Señal   : {(y == 1).sum()}    Ruido: {(y == 0).sum()}")
+print(f"  Shape X  : {X.shape}")
+print(f"  Signal   : {(y == 1).sum()}    Noise: {(y == 0).sum()}")
 
 dataset = SeismicDataset(X, y)
 
-# Usar el split guardado en el HDF5 (por evento, sin data leakage de augmentation)
+# Use the split stored in HDF5 (by event, no augmentation data leakage)
 train_idx = np.where(split == 0)[0]
 val_idx   = np.where(split == 1)[0]
 test_idx  = np.where(split == 2)[0]
@@ -134,10 +134,10 @@ test_loader  = DataLoader(test_ds,  batch_size=BATCH_SIZE, shuffle=False, num_wo
 
 print(f"\nTrain: {len(train_idx)}  Val: {len(val_idx)}  Test: {len(test_idx)}")
 
-# ─── Entrenamiento ────────────────────────────────────────────────────────────
+# ─── Training ─────────────────────────────────────────────────────────────────
 
 model     = SeismicCNN(n_channels=3, n_samples=X.shape[2]).to(DEVICE)
-pos_w     = torch.tensor([2.0]).to(DEVICE)   # penaliza FN el doble → sube recall de señal
+pos_w     = torch.tensor([2.0]).to(DEVICE)   # penalizes FN twice → raises signal recall
 criterion = nn.BCEWithLogitsLoss(pos_weight=pos_w)
 optimizer = torch.optim.Adam(model.parameters(), lr=LR)
 scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -146,9 +146,9 @@ scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
 
 history = {"train_loss": [], "val_loss": [], "val_acc": []}
 
-print(f"\nEntrenando {EPOCHS} épocas en {DEVICE}...\n")
-best_val_loss   = float("inf")
-epochs_sin_mejora = 0   # contador para early stopping
+print(f"\nTraining for {EPOCHS} epochs on {DEVICE}...\n")
+best_val_loss      = float("inf")
+epochs_no_improve  = 0   # counter for early stopping
 
 for epoch in range(1, EPOCHS + 1):
     # ── Train
@@ -184,32 +184,32 @@ for epoch in range(1, EPOCHS + 1):
     history["val_loss"].append(val_loss)
     history["val_acc"].append(val_acc)
 
-    # Guardar mejor modelo (early stopping)
+    # Save best model (early stopping)
     if val_loss < best_val_loss:
-        best_val_loss     = val_loss
-        epochs_sin_mejora = 0
+        best_val_loss    = val_loss
+        epochs_no_improve = 0
         torch.save(model.state_dict(), MODEL_OUT)
-        flag = " ← mejor"
+        flag = " ← best"
     else:
-        epochs_sin_mejora += 1
+        epochs_no_improve += 1
         flag = ""
 
-    # Checkpoint cada 10 épocas
+    # Checkpoint every 10 epochs
     if epoch % 10 == 0:
         torch.save(model.state_dict(), f"data/dataset/{_stem}_ep{epoch:03d}.pt")
 
-    print(f"Época {epoch:3d}/{EPOCHS}  "
+    print(f"Epoch {epoch:3d}/{EPOCHS}  "
           f"train_loss={train_loss:.4f}  "
           f"val_loss={val_loss:.4f}  "
           f"val_acc={val_acc:.3f}{flag}")
 
-    if epochs_sin_mejora >= EARLY_STOP_PATIENCE:
-        print(f"\nEarly stopping: val_loss no mejoró en {EARLY_STOP_PATIENCE} épocas.")
+    if epochs_no_improve >= EARLY_STOP_PATIENCE:
+        print(f"\nEarly stopping: val_loss did not improve for {EARLY_STOP_PATIENCE} epochs.")
         break
 
-# ─── Evaluación en test ───────────────────────────────────────────────────────
+# ─── Test evaluation ──────────────────────────────────────────────────────────
 
-print("\nCargando mejor modelo para evaluación en test...")
+print("\nLoading best model for test evaluation...")
 model.load_state_dict(torch.load(MODEL_OUT, map_location=DEVICE, weights_only=True))
 model.eval()
 
@@ -267,5 +267,5 @@ axes[2].legend(loc="lower right")
 plt.tight_layout()
 plot_path = f"data/dataset/training_curves_{_stem}.png"
 plt.savefig(plot_path, dpi=120)
-print(f"\nCurvas guardadas en: {plot_path}")
-print(f"Modelo guardado en : {MODEL_OUT}")
+print(f"\nCurves saved to: {plot_path}")
+print(f"Model saved to : {MODEL_OUT}")

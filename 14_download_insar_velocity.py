@@ -1,32 +1,32 @@
 """
 14_download_insar_velocity.py
-Descarga y procesa velocidad LOS InSAR (Sentinel-1) para provincias
-prioritarias de Ecuador via ASF HyP3 + asf_search.
+Downloads and processes InSAR LOS velocity (Sentinel-1) for priority
+provinces of Ecuador via ASF HyP3 + asf_search.
 
-Provincias objetivo: Chimborazo, Tungurahua, Bolívar, Cañar, Napo, Morona Santiago.
-La búsqueda usa el polígono exacto GADM 4.1 de la unión de las 6 provincias.
+Target provinces: Chimborazo, Tungurahua, Bolívar, Cañar, Napo, Morona Santiago.
+The search uses the exact GADM 4.1 polygon of the union of the 6 provinces.
 
-Diferencia clave con la coherencia (sentinel1_coherence.tif):
-  · Coherencia   → mide estabilidad de la señal (no = movimiento)
-  · Velocidad LOS → mide cuánto se mueve el suelo en mm/año
-    (negativo = alejándose del satélite = subsidencia/deslizamiento)
+Key difference vs coherence (sentinel1_coherence.tif):
+  · Coherence    → measures signal stability (not = movement)
+  · LOS velocity → measures how much the ground moves in mm/yr
+    (negative = moving away from satellite = subsidence/landslide)
 
-Flujo:
-  1. Cargar GADM nivel 1 → unión de provincias objetivo → polígono WKT
-  2. Buscar granulas Sentinel-1 IW SLC dentro del polígono 2019–2024
-  3. Emparejar adquisiciones con 12–24 días de separación (~1–2 ciclos S1)
-  4. Seleccionar 1 par por track orbital → máxima diversidad espacial
-  5. Enviar jobs INSAR a ASF HyP3 (skip si tile ya existe en disco)
-  6. Esperar procesamiento (timeout 4h para hasta 50 pares)
-  7. Descargar unw_phase.tif de cada job
-  8. Convertir fase → desplazamiento LOS (mm)
-  9. Promediar todos los pares → velocidad media LOS (mm/año)
-  10. Guardar data/geodata/insar_velocity_los.tif (EPSG:4326, grid completo Ecuador)
+Workflow:
+  1. Load GADM level 1 → union of target provinces → WKT polygon
+  2. Search Sentinel-1 IW SLC granules within polygon 2019–2024
+  3. Pair acquisitions with 12–24 day separation (~1–2 S1 cycles)
+  4. Select 1 pair per orbital track → maximum spatial diversity
+  5. Submit INSAR jobs to ASF HyP3 (skip if tile already on disk)
+  6. Wait for processing (4h timeout for up to 50 pairs)
+  7. Download unw_phase.tif from each job
+  8. Convert phase → LOS displacement (mm)
+  9. Average all pairs → mean LOS velocity (mm/yr)
+  10. Save data/geodata/insar_velocity_los.tif (EPSG:4326, full Ecuador grid)
 
-Credenciales: ASF_USER / ASF_PASSWORD en config.py
-  (mismas que para coherencia — NASA Earthdata)
+Credentials: ASF_USER / ASF_PASSWORD in config.py
+  (same as for coherence — NASA Earthdata)
 
-Salida: data/geodata/insar_velocity_los.tif
+Output: data/geodata/insar_velocity_los.tif
 """
 
 import sys
@@ -70,7 +70,7 @@ from config import (
     S2_RESOLUTION_DEG,
 )
 
-# ─── Configuración ───────────────────────────────────────────────────────────
+# ─── Configuration ────────────────────────────────────────────────────────────
 
 GEODATA_DIR  = Path("data/geodata")
 GADM_L1_PATH = GEODATA_DIR / "gadm_ecuador" / "gadm41_ECU_1.shp"
@@ -78,13 +78,13 @@ OUT_PATH     = GEODATA_DIR / "insar_velocity_los.tif"
 TILES_DIR    = GEODATA_DIR / "insar_velocity_tiles"
 TILES_DIR.mkdir(parents=True, exist_ok=True)
 
-# Provincias prioritarias (alta susceptibilidad a deslizamientos)
+# Target provinces (high landslide susceptibility)
 TARGET_PROVINCES = [
     "Chimborazo", "Tungurahua", "Bolívar", "Cañar", "Napo", "Morona Santiago",
 ]
 
-# Grid de salida: mismo que 11_extract_landslide_features.py (Ecuador completo)
-# El raster resultante se guarda en coordenadas del dominio completo para compatibilidad
+# Output grid: same as 11_extract_landslide_features.py (full Ecuador)
+# The resulting raster is saved in the full domain coordinates for compatibility
 D = SUSCEPTIBILITY_DOMAIN
 LON_MIN, LAT_MIN = D["minlongitude"], D["minlatitude"]
 LON_MAX, LAT_MAX = D["maxlongitude"], D["maxlatitude"]
@@ -97,28 +97,28 @@ REF_TRANSFORM = from_bounds(LON_MIN, LAT_MIN, LON_MAX, LAT_MAX, N_COLS, N_ROWS)
 # Sentinel-1 C-band wavelength (m)
 S1_WAVELENGTH_M = 0.05546
 
-# 50 pares = ~20+ tracks distintos → cobertura completa de las 6 provincias
-# Los tiles existentes (35) se reutilizan (skip automático) → solo nuevos jobs
+# 50 pairs = ~20+ distinct tracks → full coverage of the 6 provinces
+# Existing tiles (35) are reused (auto-skip) → only new jobs
 MAX_PARES = 50
 
-# 2019-2024: más años → más tracks y frames disponibles por provincia
+# 2019-2024: more years → more tracks and frames available per province
 SEARCH_START = "2019-01-01T00:00:00Z"
 SEARCH_END   = "2024-06-30T23:59:59Z"
 
-# ─── Cargar polígono de provincias objetivo (GADM nivel 1) ───────────────────
+# ─── Load target provinces polygon (GADM level 1) ────────────────────────────
 
 print("=" * 60)
-print("Velocidad LOS InSAR — Provincias prioritarias Ecuador")
+print("InSAR LOS Velocity — Priority Provinces Ecuador")
 print("=" * 60)
-print(f"Provincias objetivo: {', '.join(TARGET_PROVINCES)}")
+print(f"Target provinces: {', '.join(TARGET_PROVINCES)}")
 
 if not GADM_L1_PATH.exists():
-    print(f"ERROR: {GADM_L1_PATH} no encontrado. Ejecuta 05_download_landslide_geodata.py")
+    print(f"ERROR: {GADM_L1_PATH} not found. Run 05_download_landslide_geodata.py")
     sys.exit(1)
 
 gdf_provinces = gpd.read_file(GADM_L1_PATH)
 
-# Matching flexible: maneja acentos y variantes (e.g. "Bolívar" / "Bolivar")
+# Flexible matching: handles accents and variants (e.g. "Bolívar" / "Bolivar")
 def match_province(name, targets):
     import unicodedata
     def norm(s):
@@ -128,14 +128,14 @@ def match_province(name, targets):
 sel = gdf_provinces[gdf_provinces["NAME_1"].apply(lambda n: match_province(n, TARGET_PROVINCES))]
 
 if sel.empty:
-    print("ERROR: ninguna provincia encontrada en GADM. Nombres disponibles:")
+    print("ERROR: no provinces found in GADM. Available names:")
     print(gdf_provinces["NAME_1"].tolist())
     sys.exit(1)
 
 found_names = sel["NAME_1"].tolist()
-print(f"  Provincias encontradas en GADM: {found_names}")
+print(f"  Provinces found in GADM: {found_names}")
 
-# Unión de los polígonos → 1 polígono multiregión para la búsqueda ASF
+# Union of polygons → 1 multiregion polygon for ASF search
 union_geom   = unary_union(sel.geometry)
 prov_bounds  = union_geom.bounds   # (minx, miny, maxx, maxy)
 PROV_LON_MIN = prov_bounds[0]
@@ -143,17 +143,17 @@ PROV_LAT_MIN = prov_bounds[1]
 PROV_LON_MAX = prov_bounds[2]
 PROV_LAT_MAX = prov_bounds[3]
 
-# WKT del polígono convex hull (ASF acepta polígonos simples en intersectsWith)
+# WKT of convex hull polygon (ASF accepts simple polygons in intersectsWith)
 search_polygon_wkt = union_geom.convex_hull.wkt
 
-print(f"  Bbox provincias: lat [{PROV_LAT_MIN:.2f}, {PROV_LAT_MAX:.2f}]"
+print(f"  Province bbox: lat [{PROV_LAT_MIN:.2f}, {PROV_LAT_MAX:.2f}]"
       f"  lon [{PROV_LON_MIN:.2f}, {PROV_LON_MAX:.2f}]")
-print(f"Grid salida (Ecuador completo): {N_ROWS}×{N_COLS} px  |  resolución {RES}°")
+print(f"Output grid (full Ecuador): {N_ROWS}×{N_COLS} px  |  resolution {RES}°")
 
 
-# ─── Autenticación ────────────────────────────────────────────────────────────
+# ─── Authentication ───────────────────────────────────────────────────────────
 
-print(f"\nAutenticando en ASF como '{ASF_USER}'...")
+print(f"\nAuthenticating to ASF as '{ASF_USER}'...")
 try:
     session = asf.ASFSession().auth_with_creds(ASF_USER, ASF_PASSWORD)
     hyp3_client = hyp3.HyP3(username=ASF_USER, password=ASF_PASSWORD)
@@ -163,10 +163,10 @@ except Exception as e:
     sys.exit(1)
 
 
-# ─── 1. Buscar granulas SLC ──────────────────────────────────────────────────
+# ─── 1. Search SLC granules ───────────────────────────────────────────────────
 
-print(f"\n[1/6] Buscando granulas Sentinel-1 IW SLC ({SEARCH_START[:10]} → {SEARCH_END[:10]})...")
-print(f"  Polígono de búsqueda: unión de {len(found_names)} provincias")
+print(f"\n[1/6] Searching Sentinel-1 IW SLC granules ({SEARCH_START[:10]} → {SEARCH_END[:10]})...")
+print(f"  Search polygon: union of {len(found_names)} provinces")
 
 try:
     resultados = asf.search(
@@ -178,21 +178,21 @@ try:
         end=SEARCH_END,
     )
 except Exception as e:
-    print(f"  ERROR buscando granulas: {e}")
+    print(f"  ERROR searching granules: {e}")
     sys.exit(1)
 
-print(f"  Encontradas: {len(resultados)} granulas SLC")
+print(f"  Found: {len(resultados)} SLC granules")
 
 if len(resultados) == 0:
-    print("  Sin granulas. Verifica credenciales y región.")
+    print("  No granules. Check credentials and region.")
     sys.exit(1)
 
 
-# ─── 2. Emparejar granulas (12 días) ─────────────────────────────────────────
+# ─── 2. Pair granules (12 days) ───────────────────────────────────────────────
 
-print("\n[2/6] Emparejando granulas (separación 12 días)...")
+print("\n[2/6] Pairing granules (12-day separation)...")
 
-# Agrupar por path (track) y frame
+# Group by path (track) and frame
 from collections import defaultdict
 grupos = defaultdict(list)
 for r in resultados:
@@ -212,19 +212,19 @@ for key, items in grupos.items():
         t_ref, r_ref = items[i]
         t_sec, r_sec = items[i + 1]
         delta_days = (t_sec - t_ref).days
-        # Solo pares de 12 o 24 días (ciclos estándar de Sentinel-1)
+        # Only 12 or 24 day pairs (standard Sentinel-1 cycles)
         if 10 <= delta_days <= 26:
             pares.append((r_ref, r_sec, t_ref, t_sec))
 
-print(f"  Pares válidos encontrados: {len(pares)}")
+print(f"  Valid pairs found: {len(pares)}")
 
 if len(pares) == 0:
-    print("  Sin pares válidos con separación 12-24 días.")
+    print("  No valid pairs with 12-24 day separation.")
     sys.exit(1)
 
-# Selección por diversidad de tracks orbitales (pathNumber):
-# Objetivo: 1 par por track → distintas geometrías orbitales → máxima cobertura espacial
-# Dentro de cada track se elige el par con baseline temporal más corto (mejor coherencia)
+# Selection by orbital track diversity (pathNumber):
+# Goal: 1 pair per track → different orbital geometries → maximum spatial coverage
+# Within each track, choose the pair with the shortest temporal baseline (best coherence)
 from collections import defaultdict as _dd
 pares_por_track = _dd(list)
 for r_ref, r_sec, t_ref, t_sec in pares:
@@ -232,16 +232,16 @@ for r_ref, r_sec, t_ref, t_sec in pares:
     pares_por_track[path_num].append((r_ref, r_sec, t_ref, t_sec))
 
 tracks_ordenados = sorted(pares_por_track.keys())
-print(f"  Tracks orbitales distintos: {len(tracks_ordenados)}")
+print(f"  Distinct orbital tracks: {len(tracks_ordenados)}")
 
 pares_sel = []
-# Primera pasada: 1 par por track (el de baseline más corto → mejor coherencia)
+# First pass: 1 pair per track (shortest baseline → best coherence)
 for track in tracks_ordenados:
     candidatos = sorted(pares_por_track[track],
                         key=lambda x: abs((x[3] - x[2]).days))
     pares_sel.append(candidatos[0])
 
-# Segunda pasada: si quedan cupos, añadir un segundo par de tracks que tengan más
+# Second pass: if slots remain, add a second pair from tracks with more
 n_slots = MAX_PARES - len(pares_sel)
 if n_slots > 0:
     for track in tracks_ordenados:
@@ -252,14 +252,14 @@ if n_slots > 0:
             n_slots -= 1
 
 pares_sel = pares_sel[:MAX_PARES]
-print(f"  Seleccionados: {len(pares_sel)} pares ({len(tracks_ordenados)} tracks distintos)")
+print(f"  Selected: {len(pares_sel)} pairs ({len(tracks_ordenados)} distinct tracks)")
 
 
-# ─── 3. Enviar jobs INSAR_ISCE_BURST ─────────────────────────────────────────
+# ─── 3. Submit INSAR jobs ─────────────────────────────────────────────────────
 
-print("\n[3/6] Enviando jobs a ASF HyP3...")
+print("\n[3/6] Submitting jobs to ASF HyP3...")
 
-jobs_enviados = []  # lista de (Job, t_ref, t_sec, tag)
+jobs_enviados = []  # list of (Job, t_ref, t_sec, tag)
 for ref_gran, sec_gran, t_ref, t_sec in pares_sel:
     nombre_ref = ref_gran.properties.get("sceneName", "")
     nombre_sec = sec_gran.properties.get("sceneName", "")
@@ -274,7 +274,7 @@ for ref_gran, sec_gran, t_ref, t_sec in pares_sel:
         for f in [f"{tag}_unw_phase.tif", f"{tag}.tif"]
     )
     if ya_existe:
-        print(f"    [SKIP] tile ya existe en disco")
+        print(f"    [SKIP] tile already on disk")
         continue
 
     try:
@@ -286,33 +286,33 @@ for ref_gran, sec_gran, t_ref, t_sec in pares_sel:
             apply_water_mask=True,
             include_displacement_maps=True,
         )
-        job = list(batch)[0]   # submit_insar_job retorna Batch con 1 Job
+        job = list(batch)[0]   # submit_insar_job returns Batch with 1 Job
         jobs_enviados.append((job, t_ref, t_sec, tag))
-        print(f"    Job enviado: {job.job_id}")
+        print(f"    Job submitted: {job.job_id}")
     except Exception as e:
-        print(f"    ERROR enviando job: {e}")
+        print(f"    ERROR submitting job: {e}")
 
-print(f"\n  Jobs enviados: {len(jobs_enviados)}")
+print(f"\n  Jobs submitted: {len(jobs_enviados)}")
 
 if len(jobs_enviados) == 0:
     tiles_existentes = list(TILES_DIR.glob("*_unw_phase.tif"))
     if tiles_existentes:
-        print(f"  Usando {len(tiles_existentes)} tiles ya descargados")
+        print(f"  Using {len(tiles_existentes)} previously downloaded tiles")
     else:
-        print("  No hay jobs ni tiles previos.")
+        print("  No jobs and no previous tiles.")
         sys.exit(1)
 
 
-# ─── 4. Esperar procesamiento ─────────────────────────────────────────────────
+# ─── 4. Wait for processing ───────────────────────────────────────────────────
 
 completados = []
 if jobs_enviados:
-    print("\n[4/6] Esperando procesamiento (30–90 min por job)...")
+    print("\n[4/6] Waiting for processing (30–90 min per job)...")
     import hyp3_sdk as hyp3_mod
     all_batch = hyp3_mod.Batch([j for j, *_ in jobs_enviados])
     meta = {j.job_id: (t_ref, t_sec, tag) for j, t_ref, t_sec, tag in jobs_enviados}
 
-    # 30 jobs × 90 min/job máximo = 2700 min → timeout conservador 4h
+    # 30 jobs × 90 min/job max = 2700 min → conservative 4h timeout
     try:
         finished = hyp3_client.watch(all_batch, timeout=14400, interval=120)
         for job in finished:
@@ -323,17 +323,17 @@ if jobs_enviados:
             else:
                 print(f"  FAILED/EXPIRED: {job.job_id}  status={job.status_code}")
     except Exception as e:
-        print(f"  ERROR esperando jobs: {e}")
+        print(f"  ERROR waiting for jobs: {e}")
 
-    print(f"  Jobs completados: {len(completados)}")
+    print(f"  Jobs completed: {len(completados)}")
 
 
-# ─── 5. Descargar unw_phase.tif ──────────────────────────────────────────────
+# ─── 5. Download unw_phase.tif ────────────────────────────────────────────────
 
-print("\n[5/6] Descargando unw_phase.tif...")
+print("\n[5/6] Downloading unw_phase.tif...")
 
-def descargar_unw(job, tag, session):
-    """Descarga el archivo unw_phase.tif del job."""
+def download_unw(job, tag, session):
+    """Downloads the unw_phase.tif file from the job."""
     archivos = job.files if hasattr(job, "files") else []
     url_zip = None
     for f in archivos:
@@ -343,12 +343,12 @@ def descargar_unw(job, tag, session):
             break
 
     if not url_zip:
-        print(f"    Sin ZIP en job {tag}")
+        print(f"    No ZIP in job {tag}")
         return None
 
     resp = session.get(url_zip, stream=True)
     if resp.status_code != 200:
-        print(f"    ERROR descarga {resp.status_code}")
+        print(f"    Download ERROR {resp.status_code}")
         return None
 
     contenido = b"".join(resp.iter_content(1024 * 1024))
@@ -356,7 +356,7 @@ def descargar_unw(job, tag, session):
         with zipfile.ZipFile(io.BytesIO(contenido)) as z:
             unw_files = [n for n in z.namelist() if "unw_phase" in n and n.endswith(".tif")]
             if not unw_files:
-                print(f"    Sin unw_phase.tif en ZIP")
+                print(f"    No unw_phase.tif in ZIP")
                 return None
             nombre = unw_files[0]
             out_path = TILES_DIR / f"{tag}_unw_phase.tif"
@@ -364,7 +364,7 @@ def descargar_unw(job, tag, session):
                 dst.write(src.read())
             return out_path
     except zipfile.BadZipFile:
-        print(f"    ZIP inválido")
+        print(f"    Invalid ZIP")
         return None
 
 
@@ -373,27 +373,27 @@ pares_unw = []  # (path_tif, t_ref, t_sec)
 for job, t_ref, t_sec, tag in completados:
     tif_path = TILES_DIR / f"{tag}_unw_phase.tif"
     if not tif_path.exists():
-        tif_path = descargar_unw(job, tag, session)
+        tif_path = download_unw(job, tag, session)
     if tif_path and tif_path.exists():
         pares_unw.append((tif_path, t_ref, t_sec))
-        print(f"  Descargado: {tif_path.name}")
+        print(f"  Downloaded: {tif_path.name}")
 
-# Añadir tiles de ejecuciones previas que no pasaron por jobs_enviados
+# Add tiles from previous runs not in jobs_enviados
 for tif in TILES_DIR.glob("*_unw_phase.tif"):
     if not any(str(p[0]) == str(tif) for p in pares_unw):
-        # Sin info de fechas → asumir 12 días (se usará solo para promedio espacial)
+        # No date info → assume 12 days (used only for spatial average)
         pares_unw.append((tif, datetime(2023, 6, 1), datetime(2023, 6, 13)))
 
-print(f"  Tiles con fase disponibles: {len(pares_unw)}")
+print(f"  Tiles with phase available: {len(pares_unw)}")
 
 if len(pares_unw) == 0:
-    print("ERROR: Sin tiles de fase disponibles.")
+    print("ERROR: No phase tiles available.")
     sys.exit(1)
 
 
-# ─── 6. Fase → desplazamiento → velocidad LOS ────────────────────────────────
+# ─── 6. Phase → displacement → LOS velocity ──────────────────────────────────
 
-print("\n[6/6] Calculando velocidad LOS media (mm/año)...")
+print("\n[6/6] Computing mean LOS velocity (mm/yr)...")
 
 vel_sum   = np.zeros((N_ROWS, N_COLS), dtype=np.float64)
 vel_count = np.zeros((N_ROWS, N_COLS), dtype=np.int32)
@@ -415,41 +415,41 @@ for tif_path, t_ref, t_sec in pares_unw:
                 resampling=Resampling.bilinear,
             )
     except Exception as e:
-        print(f"  ERROR reproyectando {tif_path.name}: {e}")
+        print(f"  ERROR reprojecting {tif_path.name}: {e}")
         continue
 
-    # Máscara de nodata
+    # Nodata mask
     valid = np.ones((N_ROWS, N_COLS), dtype=bool)
     if nodata is not None:
         valid &= (dst != nodata)
     valid &= np.isfinite(dst)
     valid &= (dst != 0)
 
-    # Fase (radianes) → desplazamiento LOS (mm)
-    # negativo = alejándose del satélite (subsidencia / deslizamiento)
+    # Phase (radians) → LOS displacement (mm)
+    # negative = moving away from satellite (subsidence / landslide)
     disp_mm = dst * (S1_WAVELENGTH_M / (4 * np.pi)) * 1000
 
-    # Desplazamiento (mm) → velocidad (mm/año)
+    # Displacement (mm) → velocity (mm/yr)
     vel_mm_yr = disp_mm / delta_yr
 
     vel_sum[valid]   += vel_mm_yr[valid]
     vel_count[valid] += 1
-    print(f"  {tif_path.name}: {valid.sum()} px válidos | delta={delta_yr:.2f} yr")
+    print(f"  {tif_path.name}: {valid.sum()} valid px | delta={delta_yr:.2f} yr")
 
-# Promedio ponderado por número de pares
+# Weighted average by number of pairs
 with np.errstate(invalid="ignore"):
     vel_mean = np.where(vel_count > 0, vel_sum / vel_count, np.nan).astype(np.float32)
 
 valid_total = np.isfinite(vel_mean).sum()
 if valid_total > 0:
-    print(f"\n  Velocidad LOS media: {np.nanmean(vel_mean):.1f} mm/año")
-    print(f"  Rango: [{np.nanmin(vel_mean):.1f}, {np.nanmax(vel_mean):.1f}] mm/año")
-    print(f"  Píxeles válidos: {valid_total:,} ({100*valid_total/(N_ROWS*N_COLS):.1f}%)")
+    print(f"\n  Mean LOS velocity: {np.nanmean(vel_mean):.1f} mm/yr")
+    print(f"  Range: [{np.nanmin(vel_mean):.1f}, {np.nanmax(vel_mean):.1f}] mm/yr")
+    print(f"  Valid pixels: {valid_total:,} ({100*valid_total/(N_ROWS*N_COLS):.1f}%)")
 else:
-    print("  AVISO: Sin píxeles válidos — guardando raster vacío")
+    print("  WARNING: No valid pixels — saving empty raster")
 
 
-# ─── 7. Guardar GeoTIFF ───────────────────────────────────────────────────────
+# ─── 7. Save GeoTIFF ──────────────────────────────────────────────────────────
 
 profile = {
     "driver":    "GTiff",
@@ -466,12 +466,12 @@ with rasterio.open(OUT_PATH, "w", **profile) as dst:
     dst.write(vel_mean, 1)
     dst.update_tags(1,
         name="insar_vel_los_mm_yr",
-        description="Velocidad LOS Sentinel-1 media (mm/año). Negativo=subsidencia/deslizamiento.",
+        description="Mean Sentinel-1 LOS velocity (mm/yr). Negative=subsidence/landslide.",
         n_pairs=str(len(pares_unw)),
     )
 
-print(f"\nVelocidad LOS guardada: {OUT_PATH}")
-print(f"  {len(pares_unw)} pares interferométricos promediados")
-print("\nPróximo paso:")
-print("  Añade 'insar_vel_los_mm_yr' como feature en 11_extract_landslide_features.py")
-print("  y vuelve a ejecutar el pipeline 11 → 12 → 13")
+print(f"\nLOS velocity saved: {OUT_PATH}")
+print(f"  {len(pares_unw)} interferometric pairs averaged")
+print("\nNext step:")
+print("  Add 'insar_vel_los_mm_yr' as a feature in 11_extract_landslide_features.py")
+print("  and re-run the pipeline 11 → 12 → 13")

@@ -1,14 +1,14 @@
 """
 02_download_waveforms.py
-Usa ObsPy Mass Downloader para obtener:
-  - Waveforms de señal : ventana alrededor de cada evento del catálogo
-  - Waveforms de ruido : misma duración, 1 hora ANTES del evento
+Uses ObsPy Mass Downloader to fetch:
+  - Signal waveforms : window around each catalog event
+  - Noise waveforms  : same duration, 1 hour BEFORE the event
 
-Estructura de salida:
+Output structure:
   data/waveforms/
-    signal/<YYYYMMDD_HHMMSS>/   ← MiniSEED por evento
+    signal/<YYYYMMDD_HHMMSS>/   ← MiniSEED per event
     noise/<YYYYMMDD_HHMMSS>/
-    stationxml/                  ← metadata de estaciones (compartida)
+    stationxml/                  ← station metadata (shared)
 """
 
 import os
@@ -21,7 +21,7 @@ from obspy.clients.fdsn.mass_downloader import (
 from tqdm import tqdm
 import config
 
-# ─── Directorios ──────────────────────────────────────────────────────────────
+# ─── Directories ──────────────────────────────────────────────────────────────
 MSEED_SIGNAL   = os.path.join(config.WAVEFORM_DIR, "signal")
 MSEED_NOISE    = os.path.join(config.WAVEFORM_DIR, "noise")
 STATIONXML_DIR = os.path.join(config.WAVEFORM_DIR, "stationxml")
@@ -29,17 +29,17 @@ STATIONXML_DIR = os.path.join(config.WAVEFORM_DIR, "stationxml")
 for d in [MSEED_SIGNAL, MSEED_NOISE, STATIONXML_DIR]:
     os.makedirs(d, exist_ok=True)
 
-# ─── Cargar catálogo ──────────────────────────────────────────────────────────
+# ─── Load catalog ─────────────────────────────────────────────────────────────
 if not os.path.exists(config.CATALOG_PATH):
     raise FileNotFoundError(
-        f"No se encontró el catálogo en {config.CATALOG_PATH}.\n"
-        "Ejecuta primero: python 01_fetch_catalog.py"
+        f"Catalog not found at {config.CATALOG_PATH}.\n"
+        "Run first: python 01_fetch_catalog.py"
     )
 
 catalog = read_events(config.CATALOG_PATH)
-print(f"Catálogo cargado: {len(catalog)} eventos")
+print(f"Catalog loaded: {len(catalog)} events")
 
-# ─── Dominio geográfico ───────────────────────────────────────────────────────
+# ─── Geographic domain ────────────────────────────────────────────────────────
 domain = RectangularDomain(
     minlatitude  = config.DOMAIN["minlatitude"],
     maxlatitude  = config.DOMAIN["maxlatitude"],
@@ -47,7 +47,7 @@ domain = RectangularDomain(
     maxlongitude = config.DOMAIN["maxlongitude"],
 )
 
-# ─── Mass Downloader (instancia única, reutilizable) ─────────────────────────
+# ─── Mass Downloader (single instance, reusable) ─────────────────────────────
 mdl = MassDownloader(providers=config.FDSN_PROVIDERS)
 
 duration_sec = config.PRE_ORIGIN_SEC + config.POST_ORIGIN_SEC
@@ -62,28 +62,28 @@ def build_restrictions(t_start: UTCDateTime, t_end: UTCDateTime) -> Restrictions
         location     = "*",
         channel_priorities   = config.CHANNEL_PRIORITIES,
         location_priorities  = ["", "00", "10"],
-        # Aceptar trazas con pequeños gaps (se rellenan en paso 03)
+        # Accept traces with small gaps (filled in step 03)
         reject_channels_with_gaps         = False,
         minimum_length                    = 0.90,
-        # Distancia mínima entre estaciones → evita duplicados de red densa
+        # Minimum distance between stations → avoids duplicates from dense networks
         minimum_interstation_distance_in_m = 10_000,
     )
 
 
-# ─── Descarga evento por evento ───────────────────────────────────────────────
-print(f"\nDescargando waveforms para {len(catalog)} eventos...")
-print(f"  Ventana señal : -{config.PRE_ORIGIN_SEC}s / +{config.POST_ORIGIN_SEC}s")
-print(f"  Ventana ruido : {config.NOISE_OFFSET_SEC // 60} min antes del evento\n")
+# ─── Download event by event ──────────────────────────────────────────────────
+print(f"\nDownloading waveforms for {len(catalog)} events...")
+print(f"  Signal window : -{config.PRE_ORIGIN_SEC}s / +{config.POST_ORIGIN_SEC}s")
+print(f"  Noise window  : {config.NOISE_OFFSET_SEC // 60} min before the event\n")
 
 errors_signal = 0
 errors_noise  = 0
 
-for event in tqdm(catalog, unit="evento"):
+for event in tqdm(catalog, unit="event"):
     origin  = event.preferred_origin() or event.origins[0]
-    ot      = origin.time                        # UTCDateTime del origen
+    ot      = origin.time                        # UTCDateTime of origin
     ev_id   = ot.strftime("%Y%m%d_%H%M%S")
 
-    # ── Señal ──────────────────────────────────────────────────────────────
+    # ── Signal ────────────────────────────────────────────────────────────
     sig_dir = os.path.join(MSEED_SIGNAL, ev_id)
     os.makedirs(sig_dir, exist_ok=True)
 
@@ -99,7 +99,7 @@ for event in tqdm(catalog, unit="evento"):
         errors_signal += 1
         tqdm.write(f"[SIGNAL ERROR] {ev_id}: {e}")
 
-    # ── Ruido ──────────────────────────────────────────────────────────────
+    # ── Noise ─────────────────────────────────────────────────────────────
     noise_end   = ot - config.NOISE_OFFSET_SEC
     noise_start = noise_end - duration_sec
 
@@ -118,7 +118,7 @@ for event in tqdm(catalog, unit="evento"):
         tqdm.write(f"[NOISE  ERROR] {ev_id}: {e}")
 
 print("\n" + "=" * 60)
-print("Descarga completada")
-print(f"  Errores señal : {errors_signal}")
-print(f"  Errores ruido : {errors_noise}")
-print(f"\nDatos guardados en: {config.WAVEFORM_DIR}")
+print("Download complete")
+print(f"  Signal errors : {errors_signal}")
+print(f"  Noise errors  : {errors_noise}")
+print(f"\nData saved to: {config.WAVEFORM_DIR}")
